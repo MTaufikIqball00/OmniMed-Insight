@@ -299,10 +299,11 @@ def get_icu_model_metadata() -> Dict[str, Any]:
             with open(cohort_cal_file, "r", encoding="utf-8") as f:
                 cohort_cal = json.load(f)
         cohort_meta.setdefault("calibration_method", cohort_cal.get("best_method", "NONE_UNCALIBRATED"))
+        selected_ece = (cohort_cal.get("selected_test_metrics") or {}).get("ece_score")
+        fallback_ece = (cohort_meta.get("test_metrics") or {}).get("ece_score")
         cohort_meta.setdefault(
             "ece_score",
-            (cohort_cal.get("selected_test_metrics") or {}).get("ece_score")
-            or (cohort_meta.get("test_metrics") or {}).get("ece_score"),
+            selected_ece if selected_ece is not None else fallback_ece,
         )
         cohort_meta.setdefault("calibrated_threshold", cohort_cal.get("calibrated_threshold"))
         cohort_meta.setdefault(
