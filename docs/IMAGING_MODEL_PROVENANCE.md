@@ -112,3 +112,9 @@ Checkpoints exported to `ai-service-python/models/imaging/` follow the structure
      - `RESEARCH_UNVERIFIED` (default / rollback)
      - `CUSTOM_CHECKPOINT` (validated uncalibrated weights)
      - `CALIBRATED_CHECKPOINT` (validated weights + validated post-hoc calibration state, with `ece_score`, `brier_score`, `nll_score`, `reliability_bins`, `checkpoint_sha256`, and `checkpoint_data_provenance`).
+
+### Reproducing Checkpoints Locally
+```bash
+python ai-service-python/imaging_pipeline/train_densenet.py --synthetic-benchmark
+python ai-service-python/imaging_pipeline/calibrate_densenet.py
+```
