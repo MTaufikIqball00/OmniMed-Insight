@@ -26,3 +26,18 @@ def test_compute_ece_perfect_calibration_is_zero():
     ece, bins = compute_ece(y_true, y_prob, n_bins=10)
     assert ece == 0.0
     assert len(bins) == 2
+
+
+def test_temperature_scaler_bounds_and_roundtrip():
+    low = TemperatureScaler(temperature=0.001)
+    high = TemperatureScaler(temperature=999.0)
+    assert low.temperature == 0.05
+    assert high.temperature == 20.0
+
+    scaler = TemperatureScaler(temperature=1.5)
+    probs_1d = scaler.predict_proba([2.0, 0.5, -1.0])
+    assert probs_1d.shape == (3,)
+    assert pytest.approx(float(np.sum(probs_1d)), abs=1e-6) == 1.0
+
+    reloaded = TemperatureScaler.from_dict(scaler.to_dict())
+    assert reloaded.temperature == pytest.approx(1.5)
