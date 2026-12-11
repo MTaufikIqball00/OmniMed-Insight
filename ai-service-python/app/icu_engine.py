@@ -287,7 +287,7 @@ class IcuEarlyWarningEngine:
                 if len(w3) >= 2:
                     delta_v = w3["value"].iloc[-1] - w3["value"].iloc[0]
                     delta_t = max(1.0, w3["iculos_hour"].iloc[-1] - w3["iculos_hour"].iloc[0])
-                    feat_dict[f"{var}_trend_3h"] = delta_v / delta_t
+                    feat_dict[f"{var}_trend_3h"] = float(delta_v / delta_t)
                 else:
                     feat_dict[f"{var}_trend_3h"] = 0.0
             else:
