@@ -988,7 +988,11 @@ export default function IcuEarlyWarningWorkspace({
                           Pasien: <strong>{cVal}</strong>{" "}
                           {normalHint ? <span className="text-slate-400">({normalHint})</span> : null} |{" "}
                           <strong className={isPositive ? "text-rose-600" : "text-emerald-600"}>
-                            {sVal > 0 ? `+${sVal.toFixed(3)}` : sVal.toFixed(3)}
+                            {Math.abs(sVal) < 0.0005
+                              ? "0.000"
+                              : sVal > 0
+                                ? `+${sVal.toFixed(3)}`
+                                : sVal.toFixed(3)}
                           </strong>
                         </span>
                       </div>
