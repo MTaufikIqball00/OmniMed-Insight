@@ -85,6 +85,37 @@ def test_rejects_blank_zero_contrast_image(tmp_path: Path) -> None:
     assert resp.json()["error_code"] == "LOW_DYNAMIC_RANGE_OR_BLANK"
 
 
+def test_image_validation_422_emits_no_starlette_deprecation_warning(tmp_path: Path) -> None:
+    import warnings
+
+    blank_file = tmp_path / "blank_warn_check.png"
+    Image.new("L", (64, 64), color=128).save(blank_file, format="PNG")
+    out_overlay = tmp_path / "overlay_warn_check.png"
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DeprecationWarning)
+        resp = client.post(
+            "/internal/v1/analyze",
+            headers=AUTH_HEADERS,
+            json={
+                "job_id": "job-blank-warn-001",
+                "image_id": "img-blank-warn-001",
+                "image_path": str(blank_file),
+                "output_overlay_path": str(out_overlay),
+                "modality": "CXR",
+                "body_part": "CHEST",
+                "xai_method": "GRAD_CAM",
+            },
+        )
+    assert resp.status_code == 422
+    starlette_deprecations = [
+        str(w.message)
+        for w in caught
+        if "HTTP_422_UNPROCESSABLE_ENTITY" in str(w.message)
+    ]
+    assert starlette_deprecations == []
+
+
 def test_gradcam_and_occlusion_analysis_preserves_source_and_creates_overlay(tmp_path: Path) -> None:
     cxr_path = tmp_path / "synthetic_cxr.png"
     orig_sha, w, h = generate_synthetic_cxr(cxr_path, focal_opacity=True)
