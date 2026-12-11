@@ -887,7 +887,16 @@ export default function IcuEarlyWarningWorkspace({
                     Skor risiko pasien saat ini{" "}
                     <strong>{((Number(latestPrediction.risk_score) || 0) * 100).toFixed(1)}%</strong>{" "}
                     (ambang waspada{" "}
-                    <strong>{((Number(latestPrediction.decision_threshold) || 0.0326) * 100).toFixed(1)}%</strong>).{" "}
+                    <strong>
+                      {(
+                        Number(
+                          latestPrediction.calibrated_threshold ??
+                            latestPrediction.decision_threshold ??
+                            0.02
+                        ) * 100
+                      ).toFixed(1)}
+                      %
+                    </strong>).{" "}
                     {topDrivers.length > 0 ? (
                       <>
                         Faktor utama yang <strong className="text-rose-700">mendorong naik risiko (Merah)</strong>:{" "}
