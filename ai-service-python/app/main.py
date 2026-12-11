@@ -78,7 +78,7 @@ def verify_internal_token(
 @app.exception_handler(ImageValidationError)
 async def handle_image_validation_error(_request: Request, exc: ImageValidationError) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "error_code": exc.error_code,
             "message": exc.message,
