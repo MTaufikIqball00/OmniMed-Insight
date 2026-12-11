@@ -444,6 +444,30 @@ async fn test_research_telemetry_serde_defaults_and_idempotent_column_upgrade() 
     assert!(!parsed_icu.monotone_constraints_active);
     assert!(parsed_icu.reliability_bins.is_empty());
 
+    let zero_telemetry_json = serde_json::json!({
+        "stay_id": "stay-zero",
+        "patient_id": "pat-zero",
+        "prediction_time": "ICU Hour 6",
+        "prediction_horizon": "6_to_12_hours",
+        "risk_score": 0.0,
+        "risk_tier": "LOW",
+        "model_id": "omnimed-icu-v1",
+        "model_version": "1.0.0",
+        "decision_threshold": 0.0,
+        "calibration_method": "ISOTONIC_CALIBRATION",
+        "ece_score": 0.0,
+        "calibrated_threshold": 0.0,
+        "monotone_constraints_active": true,
+        "data_quality_status": "ADEQUATE",
+        "top_shap_attributions": [],
+        "vital_signs_summary": {},
+        "clinical_disclaimer": "Decision support only."
+    });
+    let parsed_zero: InternalIcuPredictResponse =
+        serde_json::from_value(zero_telemetry_json).unwrap();
+    assert_eq!(parsed_zero.ece_score, Some(0.0));
+    assert_eq!(parsed_zero.calibrated_threshold, Some(0.0));
+
     // 2. Verify ensure_research_telemetry_columns upgrades legacy SQLite tables idempotently
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .connect("sqlite::memory:")
