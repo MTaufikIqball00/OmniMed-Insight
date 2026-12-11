@@ -124,3 +124,11 @@ Menindaklanjuti rekomendasi audit di atas, platform ditingkatkan secara menyelur
    - Meskipun ekspansi PhysioNet 2019 ke 988 stay dan kalibrasi Isotonik menurunkan ECE menjadi `0.0005` serta menaikkan spesifisitas menjadi `75.04%` (dibanding `56.44%` sebelumnya), prevalensi sepsis yang rendah (`1.12%` baris uji) membatasi *positive predictive value* (`precision = 0.0287`). Diperlukan validasi pada kohort longitudinal skala ≥ 5,000–40,000 stay sebelum studi prospektif.
 3. **Studi Kegunaan Klinis (*Clinician Human-in-the-Loop Evaluation*):**
    - Lakukan evaluasi kualitatif menggunakan mode **"Bandingkan"**, badge status kalibrasi/provenance, kurva reliabilitas mini, serta indikator **Monotonic Clinical Guard: ACTIVE** pada radiolog dan dokter ICU untuk mengukur dampaknya terhadap beban kognitif dan pencegahan *automation bias*.
+
+---
+
+## 5. Perbaikan Bug Pasca-Audit (Desember 2026)
+
+- **Starlette 422 Deprecation (`ai-service-python/app/main.py`):** Mengganti `HTTP_422_UNPROCESSABLE_ENTITY` menjadi `HTTP_422_UNPROCESSABLE_CONTENT` sehingga suite `pytest` bebas dari `StarletteDeprecationWarning`.
+- **Falsy `0.0` Guard pada Telemetry Kalibrasi (`ai-service-python/app/main.py`):** Memperbaiki operator `or` pada `calibrated_threshold` dan `ece_score` menjadi pemeriksaan eksplisit `is not None` agar nilai `0.0` yang valid tidak tertimpa nilai fallback.
+- **Sanitasi `-0.0` & Fallback Threshold UI (`icu_engine.py`, `IcuEarlyWarningWorkspace.tsx`):** Menambahkan sanitasi `+ 0.0` pada pembulatan skor risiko/SHAP, memvalidasi `n_bins > 0` di `calibration.py`, menggunakan `calibrated_threshold ?? decision_threshold ?? 0.02`, serta menormalisasi tampilan `-0.000` pada UI SHAP.
