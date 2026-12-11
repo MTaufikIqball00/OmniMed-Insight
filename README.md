@@ -313,7 +313,7 @@ Every layer contains dedicated automated test suites:
 ### 1. Python AI Service Tests (PyTest)
 ```bash
 python -m pytest ai-service-python/tests -v
-# Output: 19 passed (10 Imaging XAI/Checkpoint/Calibration/Rollback tests + 9 ICU Cohort/Monotonic-SHAP/Calibration/Anti-Leakage tests)
+# Output: 25 passed, 0 warnings (11 Imaging XAI/Checkpoint/Calibration/Rollback tests + 10 ICU Cohort/Monotonic-SHAP/Calibration/Anti-Leakage tests + 4 Calibration Unit tests)
 ```
 
 ### 2. Rust Backend Security & Integration Tests (Cargo Test)
