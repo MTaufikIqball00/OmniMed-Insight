@@ -697,7 +697,7 @@ class MedicalDenseNetXaiEngine:
             image_metadata=img_meta,
             predicted_class_code=predicted_entry["code"],
             predicted_class_label=predicted_entry["label"],
-            predicted_probability=round(top_prob, 4),
+            predicted_probability=round(top_prob, 4) + 0.0,
             shannon_entropy=entropy,
             uncertainty_level=uncertainty_level,
             uncertainty_reason=uncertainty_reason,
