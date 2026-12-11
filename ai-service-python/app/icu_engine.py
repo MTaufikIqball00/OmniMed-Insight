@@ -405,8 +405,8 @@ class IcuEarlyWarningEngine:
                 top_shap_items.append({
                     "feature": feat_name,
                     "display_name": disp_name,
-                    "current_value": round(curr_val, 2),
-                    "shap_value": round(s_val, 4),
+                    "current_value": round(curr_val, 2) + 0.0,
+                    "shap_value": round(s_val, 4) + 0.0,
                     "direction": direction,
                     "clinical_rationale": rationale
                 })
@@ -416,7 +416,7 @@ class IcuEarlyWarningEngine:
             "patient_id": patient_id,
             "prediction_time": f"ICU Hour {current_iculos}",
             "prediction_horizon": "6_to_12_hours",
-            "risk_score": round(prob, 4),
+            "risk_score": round(prob, 4) + 0.0,
             "risk_tier": risk_tier,
             "model_id": self.meta.get("model_id", "omnimed-icu-v1"),
             "model_version": "1.0.0",
