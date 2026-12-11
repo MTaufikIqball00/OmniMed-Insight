@@ -71,5 +71,7 @@ test("IcuEarlyWarningWorkspace implements 6-12h horizon, SHAP attributions, aler
   assert.match(icuSrc, /Riset Belum Terkalibrasi/);
   assert.match(icuSrc, /Visual Mini Calibration \/ Reliability Check/);
   assert.match(icuSrc, /ICU Calibration Reliability Curve/);
+  assert.match(icuSrc, /calibrated_threshold \?\?/);
+  assert.match(icuSrc, /Math\.abs\(sVal\) < 0\.0005/);
 });
 
