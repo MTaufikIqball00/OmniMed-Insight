@@ -55,6 +55,8 @@ def _compute_ece_raw(
     Computes unrounded Expected Calibration Error (ECE) and non-empty reliability bins
     across `n_bins` uniform intervals in [0.0, 1.0].
     """
+    if n_bins <= 0:
+        raise ValueError("n_bins must be a positive integer.")
     y_true_arr = np.asarray(y_true)
     y_prob_arr = np.asarray(y_prob, dtype=np.float64)
     n = int(y_true_arr.size)
