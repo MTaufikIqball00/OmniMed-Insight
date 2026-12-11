@@ -213,7 +213,9 @@ def list_models() -> Dict[str, Any]:
                 "monotone_constraints_active": icu_cal["monotone_constraints_active"],
                 "execution_device": "CPU",
                 "prediction_horizon": "6_to_12_hours",
-                "decision_threshold": icu_cal["calibrated_threshold"] or 0.05,
+                "decision_threshold": icu_cal["calibrated_threshold"]
+                if icu_cal["calibrated_threshold"] is not None
+                else 0.05,
                 "supported_modalities": ["ICU_LONGITUDINAL_VITALS_AND_LABS"],
                 "supported_xai_methods": ["TREE_SHAP_FEATURE_ATTRIBUTION"],
                 "target_endpoint": "SEPSIS_DETERIORATION",
@@ -230,7 +232,9 @@ def list_models() -> Dict[str, Any]:
                 "monotone_constraints_active": cohort_cal["monotone_constraints_active"],
                 "execution_device": "CPU",
                 "prediction_horizon": "ICU_ADMISSION_AND_STAY",
-                "decision_threshold": cohort_cal["calibrated_threshold"] or 0.05,
+                "decision_threshold": cohort_cal["calibrated_threshold"]
+                if cohort_cal["calibrated_threshold"] is not None
+                else 0.05,
                 "supported_modalities": ["ICU_COHORT_CLINICAL_PANEL"],
                 "supported_xai_methods": ["TREE_SHAP_FEATURE_ATTRIBUTION"],
                 "target_endpoint": "SEPSIS_AND_CHF_DETERIORATION",
