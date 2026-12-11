@@ -41,3 +41,14 @@ def test_temperature_scaler_bounds_and_roundtrip():
 
     reloaded = TemperatureScaler.from_dict(scaler.to_dict())
     assert reloaded.temperature == pytest.approx(1.5)
+
+
+def test_multiclass_platt_scaler_fits_and_preserves_probability_simplex():
+    rng = np.random.default_rng(7)
+    logits = rng.normal(0.0, 2.0, size=(30, 4))
+    labels = np.argmax(logits, axis=1)
+    platt = MulticlassPlattScaler().fit(logits, labels)
+    probs = platt.predict_proba(logits)
+    assert probs.shape == (30, 4)
+    assert np.all(probs >= 0.0) and np.all(probs <= 1.0)
+    assert np.allclose(np.sum(probs, axis=1), 1.0, atol=1e-6)
