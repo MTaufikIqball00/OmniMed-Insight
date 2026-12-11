@@ -323,3 +323,26 @@ def test_icu_calibration_telemetry_exposed(client):
         assert 0.0 <= b["empirical_accuracy"] <= 1.0
         assert b["gap"] >= 0.0
 
+
+def test_zero_calibrated_threshold_not_overridden_in_models_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+    import app.main as main_mod
+
+    monkeypatch.setattr(
+        main_mod,
+        "_get_icu_calibration_summary",
+        lambda: {
+            "calibration_method": "ISOTONIC_CALIBRATION",
+            "ece_score": 0.0,
+            "calibrated_threshold": 0.0,
+            "monotone_constraints_active": True,
+            "reliability_bins": [],
+        },
+    )
+    client = TestClient(main_mod.app)
+    resp = client.get("/internal/v1/models", headers={"X-Internal-Service-Token": TEST_TOKEN})
+    assert resp.status_code == 200
+    icu_entry = next(m for m in resp.json()["models"] if m["model_id"] == "omnimed-icu-lightgbm-v1")
+    assert icu_entry["decision_threshold"] == 0.0
+    assert icu_entry["ece_score"] == 0.0
+
