@@ -17,6 +17,7 @@ import {
   UserRole,
   XaiMetadata,
 } from "./api";
+import icuDemoPredictions from "./icuDemoPredictions.json";
 import {
   findingText,
   interpretationLabel,
@@ -1779,7 +1780,7 @@ export async function cloudFallbackRequest<T>(
     },
   ];
 
-  const fallbackStays = [
+  const sampleStays = [
     {
       stay_id: "stay-synth-001",
       patient_id: "pat-synth-001",
@@ -1794,81 +1795,6 @@ export async function cloudFallbackRequest<T>(
       chief_syndrome: "Radang paru dengan napas makin cepat",
       acuity_status: "DETERIORATING",
       created_at: "2026-10-25T00:00:00Z",
-      latest_prediction: {
-        id: "pred-synth-001",
-        stay_id: "stay-synth-001",
-        patient_id: "pat-synth-001",
-        requested_by: "usr-clin-001",
-        prediction_time: "2026-10-25T12:00:00Z",
-        prediction_horizon: "6-12 hours",
-        risk_score: 0.482,
-        risk_tier: "HIGH",
-        decision_threshold: 0.02,
-        model_id: "omnimed-icu-lightgbm-v1",
-        model_version: "2.0.0-physionet2019",
-        data_quality_status: "ADEQUATE",
-        stale_warning: null,
-        calibration_method: "ISOTONIC_CALIBRATION",
-        ece_score: 0.0005,
-        calibrated_threshold: 0.02,
-        monotone_constraints_active: true,
-        reliability_bins_json: JSON.stringify(primaryIcuBins),
-        reliability_bins: primaryIcuBins,
-        shap_attributions_json: JSON.stringify([
-          {
-            feature: "ShockIndex_latest",
-            display_name: "Shock Index (HR / SBP)",
-            current_value: 1.244,
-            shap_value: 0.421,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Elevated Shock Index (>0.9) reflects compensatory tachycardia relative to systolic pressure.",
-          },
-          {
-            feature: "Lactate_latest",
-            display_name: "Serum Lactate (mmol/L)",
-            current_value: 3.3,
-            shap_value: 0.318,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Elevated serum lactate (>2.0 mmol/L) indicates tissue hypoperfusion.",
-          },
-          {
-            feature: "Resp_roll_mean_6h",
-            display_name: "Mean Respiratory Rate (6h)",
-            current_value: 26.5,
-            shap_value: 0.285,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Tachypnea is an early respiratory sign of systemic inflammatory response.",
-          },
-          {
-            feature: "Temp_latest",
-            display_name: "Core Temperature (°C)",
-            current_value: 38.9,
-            shap_value: 0.195,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Fever indicates systemic inflammatory response to infection.",
-          },
-          {
-            feature: "MAP_latest",
-            display_name: "Mean Arterial Pressure (mmHg)",
-            current_value: 66.0,
-            shap_value: -0.112,
-            direction: "DECREASES_RISK",
-            clinical_rationale: "MAP stays just above critical hypoperfusion floor (>= 65 mmHg), moderately buffering shock risk.",
-          },
-        ]),
-        vital_summary_json: JSON.stringify({
-          HR: { value: 112.0, unit: "bpm", delta_1h: 2.0 },
-          MAP: { value: 66.0, unit: "mmHg", delta_1h: -2.0 },
-          SBP: { value: 90.0, unit: "mmHg", delta_1h: -3.0 },
-          DBP: { value: 50.0, unit: "mmHg", delta_1h: -1.5 },
-          Resp: { value: 27.5, unit: "breaths/min", delta_1h: 1.0 },
-          O2Sat: { value: 91.5, unit: "%", delta_1h: -0.5 },
-          Temp: { value: 38.9, unit: "degC", delta_1h: 0.14 },
-          Lactate: { value: 3.3, unit: "mmol/L", delta_1h: 0.4 },
-        }),
-        created_at: "2026-10-25T12:00:00Z",
-      },
-      active_alert: null,
     },
     {
       stay_id: "stay-synth-002",
@@ -1884,56 +1810,6 @@ export async function cloudFallbackRequest<T>(
       chief_syndrome: "Pemantauan setelah operasi kepala",
       acuity_status: "STABLE",
       created_at: "2026-10-25T04:00:00Z",
-      latest_prediction: {
-        id: "pred-synth-002",
-        stay_id: "stay-synth-002",
-        patient_id: "pat-synth-002",
-        requested_by: "usr-clin-001",
-        prediction_time: "2026-10-25T12:00:00Z",
-        prediction_horizon: "6-12 hours",
-        risk_score: 0.018,
-        risk_tier: "LOW",
-        decision_threshold: 0.02,
-        model_id: "omnimed-icu-lightgbm-v1",
-        model_version: "2.0.0-physionet2019",
-        data_quality_status: "ADEQUATE",
-        stale_warning: null,
-        calibration_method: "ISOTONIC_CALIBRATION",
-        ece_score: 0.0005,
-        calibrated_threshold: 0.02,
-        monotone_constraints_active: true,
-        reliability_bins_json: JSON.stringify(primaryIcuBins),
-        reliability_bins: primaryIcuBins,
-        shap_attributions_json: JSON.stringify([
-          {
-            feature: "ShockIndex_latest",
-            display_name: "Shock Index (HR / SBP)",
-            current_value: 0.62,
-            shap_value: -0.312,
-            direction: "DECREASES_RISK",
-            clinical_rationale: "Normal Shock Index (<0.7) reflects hemodynamically stable cardiac output.",
-          },
-          {
-            feature: "Lactate_latest",
-            display_name: "Serum Lactate (mmol/L)",
-            current_value: 1.1,
-            shap_value: -0.215,
-            direction: "DECREASES_RISK",
-            clinical_rationale: "Normal serum lactate (<= 2.0 mmol/L) indicates adequate tissue oxygenation.",
-          },
-        ]),
-        vital_summary_json: JSON.stringify({
-          HR: { value: 74.0, unit: "bpm", delta_1h: 0.0 },
-          MAP: { value: 88.0, unit: "mmHg", delta_1h: 0.5 },
-          SBP: { value: 120.0, unit: "mmHg", delta_1h: 1.0 },
-          DBP: { value: 72.0, unit: "mmHg", delta_1h: 0.0 },
-          Resp: { value: 15.0, unit: "breaths/min", delta_1h: 0.0 },
-          O2Sat: { value: 98.5, unit: "%", delta_1h: 0.0 },
-          Temp: { value: 36.8, unit: "degC", delta_1h: 0.0 },
-        }),
-        created_at: "2026-10-25T12:00:00Z",
-      },
-      active_alert: null,
     },
     {
       stay_id: "stay-synth-004",
@@ -1949,89 +1825,66 @@ export async function cloudFallbackRequest<T>(
       chief_syndrome: "Syok sepsis dengan tekanan darah sangat rendah",
       acuity_status: "CRITICAL",
       created_at: "2026-10-25T02:00:00Z",
-      latest_prediction: {
-        id: "pred-synth-004",
-        stay_id: "stay-synth-004",
-        patient_id: "pat-synth-001",
-        requested_by: "usr-clin-001",
-        prediction_time: "2026-10-25T12:00:00Z",
-        prediction_horizon: "6-12 hours",
-        risk_score: 0.942,
-        risk_tier: "CRITICAL",
-        decision_threshold: 0.02,
-        model_id: "omnimed-icu-lightgbm-v1",
-        model_version: "2.0.0-physionet2019",
-        data_quality_status: "ADEQUATE",
-        stale_warning: null,
-        calibration_method: "ISOTONIC_CALIBRATION",
-        ece_score: 0.0005,
-        calibrated_threshold: 0.02,
-        monotone_constraints_active: true,
-        reliability_bins_json: JSON.stringify(primaryIcuBins),
-        reliability_bins: primaryIcuBins,
-        shap_attributions_json: JSON.stringify([
-          {
-            feature: "Lactate_latest",
-            display_name: "Serum Lactate (mmol/L)",
-            current_value: 5.8,
-            shap_value: 0.612,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Critical hyperlactatemia (>4.0 mmol/L) indicates severe anaerobic tissue hypoperfusion.",
-          },
-          {
-            feature: "ShockIndex_latest",
-            display_name: "Shock Index (HR / SBP)",
-            current_value: 1.58,
-            shap_value: 0.541,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "Severe tachycardia relative to hypotension indicates decompensated shock.",
-          },
-          {
-            feature: "MAP_latest",
-            display_name: "Mean Arterial Pressure (mmHg)",
-            current_value: 52.0,
-            shap_value: 0.438,
-            direction: "INCREASES_RISK",
-            clinical_rationale: "MAP < 65 mmHg compromises vital organ perfusion pressure.",
-          },
-        ]),
-        vital_summary_json: JSON.stringify({
-          HR: { value: 126.0, unit: "bpm", delta_1h: 4.0 },
-          MAP: { value: 52.0, unit: "mmHg", delta_1h: -4.0 },
-          SBP: { value: 80.0, unit: "mmHg", delta_1h: -5.0 },
-          DBP: { value: 42.0, unit: "mmHg", delta_1h: -3.0 },
-          Resp: { value: 32.0, unit: "breaths/min", delta_1h: 2.0 },
-          O2Sat: { value: 89.0, unit: "%", delta_1h: -1.5 },
-          Temp: { value: 39.4, unit: "degC", delta_1h: 0.2 },
-          Lactate: { value: 5.8, unit: "mmol/L", delta_1h: 0.9 },
-        }),
-        created_at: "2026-10-25T12:00:00Z",
-      },
-      active_alert: {
-        id: "alert-synth-004",
-        prediction_id: "pred-synth-004",
-        stay_id: "stay-synth-004",
-        patient_id: "pat-synth-001",
-        patient_mrn: "PT-SYN-001",
-        patient_name: "Pasien Contoh A (keluhan paru)",
-        icu_unit: "MSICU (Multi-Specialty ICU)",
-        bed_number: "MSICU-BED-01",
-        risk_tier: "CRITICAL",
-        risk_score: 0.942,
-        alert_time: "2026-10-25T12:00:00Z",
-        status: "TRIGGERED",
-        cooldown_until: "2026-10-25T16:00:00Z",
-        acknowledged_by: null,
-        acknowledged_at: null,
-        acknowledgement_notes: null,
-        created_at: "2026-10-25T12:00:00Z",
-      },
     },
   ];
 
+  // Skor dihitung model asli oleh ai-service-python/icu_pipeline/build_seed_predictions.py.
+  const fallbackStays = sampleStays.map((stay) => {
+    const p = icuDemoPredictions.find((item) => item.stay_id === stay.stay_id)!;
+    const suffix = stay.stay_id.replace("stay-synth-", "");
+    const predictedAt = "2026-10-25T12:00:00Z";
+    const prediction: IcuPredictionRecord = {
+      id: `pred-synth-${suffix}`,
+      stay_id: stay.stay_id,
+      patient_id: stay.patient_id,
+      requested_by: "usr-clin-001",
+      prediction_time: p.prediction_time,
+      prediction_horizon: p.prediction_horizon,
+      risk_score: p.risk_score,
+      risk_tier: p.risk_tier as IcuPredictionRecord["risk_tier"],
+      decision_threshold: p.decision_threshold,
+      model_id: p.model_id,
+      model_version: p.model_version,
+      data_quality_status: p.data_quality_status as IcuPredictionRecord["data_quality_status"],
+      stale_warning: p.stale_observations_warning,
+      calibration_method: p.calibration_method,
+      ece_score: p.ece_score,
+      calibrated_threshold: p.calibrated_threshold,
+      monotone_constraints_active: p.monotone_constraints_active,
+      reliability_bins_json: JSON.stringify(p.reliability_bins),
+      reliability_bins: p.reliability_bins,
+      shap_attributions_json: JSON.stringify(p.top_shap_attributions),
+      vital_summary_json: JSON.stringify(p.vital_signs_summary),
+      created_at: predictedAt,
+    };
+    const raisesAlert = p.risk_tier === "HIGH" || p.risk_tier === "CRITICAL";
+    const active_alert: IcuAlertRecord | null = raisesAlert
+      ? {
+          id: `alert-synth-${suffix}`,
+          prediction_id: prediction.id,
+          stay_id: stay.stay_id,
+          patient_id: stay.patient_id,
+          patient_mrn: stay.mrn,
+          patient_name: stay.patient_name,
+          icu_unit: stay.icu_unit,
+          bed_number: stay.bed_number,
+          risk_tier: p.risk_tier as IcuAlertRecord["risk_tier"],
+          risk_score: p.risk_score,
+          alert_time: predictedAt,
+          status: "TRIGGERED",
+          cooldown_until: "2026-10-25T16:00:00Z",
+          acknowledged_by: null,
+          acknowledged_at: null,
+          acknowledgement_notes: null,
+          created_at: predictedAt,
+        }
+      : null;
+    return { ...stay, latest_prediction: prediction, active_alert };
+  });
+
   // Terapkan tindak lanjut yang sudah disimpan pengguna ke peringatan contoh.
   const fallbackAlerts = fallbackStays.flatMap((s) =>
-    s.active_alert ? [s.active_alert as IcuAlertRecord] : []
+    s.active_alert ? [s.active_alert] : []
   );
   for (const alert of fallbackAlerts) {
     const ack = state.icuAcknowledgements?.[alert.id];
@@ -2092,10 +1945,8 @@ export async function cloudFallbackRequest<T>(
   const icuPredictMatch = pathname.match(/^\/api\/icu\/stays\/([^/]+)\/predict$/);
   if (icuPredictMatch && method === "POST") {
     const stay = fallbackStays.find((s) => s.stay_id === icuPredictMatch[1]) || fallbackStays[0];
-    const score = stay.latest_prediction?.risk_score || 0.482;
-    const tier = stay.latest_prediction?.risk_tier || "HIGH";
     const predRecord: IcuPredictionRecord = {
-      ...(stay.latest_prediction as IcuPredictionRecord),
+      ...stay.latest_prediction,
       id: `pred-${Date.now()}`,
       prediction_time: new Date().toISOString(),
       created_at: new Date().toISOString(),
@@ -2103,8 +1954,8 @@ export async function cloudFallbackRequest<T>(
     return {
       prediction_id: predRecord.id,
       stay_id: stay.stay_id,
-      risk_score: score,
-      risk_tier: tier,
+      risk_score: predRecord.risk_score,
+      risk_tier: predRecord.risk_tier,
       prediction_horizon: "6_to_12_hours",
       decision_threshold: 0.02,
       calibration_method: "ISOTONIC_CALIBRATION",

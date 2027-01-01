@@ -1,0 +1,371 @@
+[
+ {
+  "stay_id": "stay-synth-001",
+  "patient_id": "pat-synth-001",
+  "prediction_time": "ICU Hour 12",
+  "prediction_horizon": "6_to_12_hours",
+  "risk_score": 0.0252,
+  "risk_tier": "HIGH",
+  "model_id": "omnimed-icu-lightgbm-v1",
+  "model_version": "1.0.0",
+  "decision_threshold": 0.02,
+  "calibration_method": "ISOTONIC_CALIBRATION",
+  "ece_score": 0.0005,
+  "calibrated_threshold": 0.02,
+  "monotone_constraints_active": true,
+  "reliability_bins": [
+   {
+    "bin_lower": 0.0,
+    "bin_upper": 0.1,
+    "avg_confidence": 0.0106,
+    "empirical_accuracy": 0.0104,
+    "count": 5585,
+    "gap": 0.0002
+   },
+   {
+    "bin_lower": 0.1,
+    "bin_upper": 0.2,
+    "avg_confidence": 0.1338,
+    "empirical_accuracy": 0.1364,
+    "count": 22,
+    "gap": 0.0025
+   },
+   {
+    "bin_lower": 0.2,
+    "bin_upper": 0.3,
+    "avg_confidence": 0.2,
+    "empirical_accuracy": 0.1111,
+    "count": 18,
+    "gap": 0.0889
+   }
+  ],
+  "data_quality_status": "ADEQUATE",
+  "stale_observations_warning": null,
+  "top_shap_attributions": [
+   {
+    "feature": "Temp_roll_max_6h",
+    "display_name": "6h Peak Core Temperature",
+    "current_value": 38.88,
+    "shap_value": 0.3315,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release."
+   },
+   {
+    "feature": "BUN_roll_mean_6h",
+    "display_name": "6h Mean Blood Urea Nitrogen (BUN)",
+    "current_value": 17.0,
+    "shap_value": -0.3291,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.329) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "Lactate_roll_std_6h",
+    "display_name": "Lactate Roll Std 6H",
+    "current_value": 0.36,
+    "shap_value": 0.3102,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (0.36) increases model sepsis risk log-odds (+0.310)."
+   },
+   {
+    "feature": "O2Sat_roll_max_6h",
+    "display_name": "O2Sat Roll Max 6H",
+    "current_value": 93.9,
+    "shap_value": -0.2405,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (93.90) contributes negatively (-0.241) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "HR_roll_mean_6h",
+    "display_name": "Hr Roll Mean 6H",
+    "current_value": 106.0,
+    "shap_value": 0.199,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (106.00) increases model sepsis risk log-odds (+0.199)."
+   },
+   {
+    "feature": "Temp_latest",
+    "display_name": "Latest Core Temperature",
+    "current_value": 38.88,
+    "shap_value": 0.1424,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Core temperature abnormalities reflect acute hypothalamic thermal dysregulation during infection."
+   },
+   {
+    "feature": "Temp_roll_std_6h",
+    "display_name": "6h Thermal Volatility",
+    "current_value": 0.28,
+    "shap_value": 0.1407,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Thermal instability across a 6-hour window correlates with bacteremic rigors and cytokine surges."
+   },
+   {
+    "feature": "Lactate_latest",
+    "display_name": "Latest Serum Lactate",
+    "current_value": 3.36,
+    "shap_value": 0.1201,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion."
+   }
+  ],
+  "vital_signs_summary": {
+   "HR": 112.0,
+   "O2Sat": 91.8,
+   "Temp": 38.88,
+   "SBP": 90.4,
+   "MAP": 66.0,
+   "DBP": 50.8,
+   "Resp": 27.6,
+   "Lactate": 3.36,
+   "WBC": 13.1,
+   "Creatinine": null,
+   "Platelets": null
+  },
+  "clinical_disclaimer": "Decision-support research feature. Not an autonomous diagnostic device."
+ },
+ {
+  "stay_id": "stay-synth-002",
+  "patient_id": "pat-synth-002",
+  "prediction_time": "ICU Hour 8",
+  "prediction_horizon": "6_to_12_hours",
+  "risk_score": 0.0,
+  "risk_tier": "LOW",
+  "model_id": "omnimed-icu-lightgbm-v1",
+  "model_version": "1.0.0",
+  "decision_threshold": 0.02,
+  "calibration_method": "ISOTONIC_CALIBRATION",
+  "ece_score": 0.0005,
+  "calibrated_threshold": 0.02,
+  "monotone_constraints_active": true,
+  "reliability_bins": [
+   {
+    "bin_lower": 0.0,
+    "bin_upper": 0.1,
+    "avg_confidence": 0.0106,
+    "empirical_accuracy": 0.0104,
+    "count": 5585,
+    "gap": 0.0002
+   },
+   {
+    "bin_lower": 0.1,
+    "bin_upper": 0.2,
+    "avg_confidence": 0.1338,
+    "empirical_accuracy": 0.1364,
+    "count": 22,
+    "gap": 0.0025
+   },
+   {
+    "bin_lower": 0.2,
+    "bin_upper": 0.3,
+    "avg_confidence": 0.2,
+    "empirical_accuracy": 0.1111,
+    "count": 18,
+    "gap": 0.0889
+   }
+  ],
+  "data_quality_status": "ADEQUATE",
+  "stale_observations_warning": null,
+  "top_shap_attributions": [
+   {
+    "feature": "HR_roll_mean_6h",
+    "display_name": "Hr Roll Mean 6H",
+    "current_value": 73.14,
+    "shap_value": -0.4108,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Heart rate within normal range (73 bpm) lowers predicted acute stress risk."
+   },
+   {
+    "feature": "WBC_latest",
+    "display_name": "Wbc Latest",
+    "current_value": 6.8,
+    "shap_value": -0.3076,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.308) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "BUN_roll_mean_6h",
+    "display_name": "6h Mean Blood Urea Nitrogen (BUN)",
+    "current_value": 17.0,
+    "shap_value": -0.2539,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.254) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "HR_roll_max_6h",
+    "display_name": "6h Peak Heart Rate (Tachycardia)",
+    "current_value": 74.0,
+    "shap_value": -0.213,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Heart rate within normal range (74 bpm) lowers predicted acute stress risk."
+   },
+   {
+    "feature": "Lactate_roll_std_6h",
+    "display_name": "Lactate Roll Std 6H",
+    "current_value": 0.0,
+    "shap_value": 0.1867,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Minimal 6h measurement variability (0.00) due to few or static readings; the tree ensemble weights sparse monitoring density slightly above variable baseline."
+   },
+   {
+    "feature": "Temp_roll_max_6h",
+    "display_name": "6h Peak Core Temperature",
+    "current_value": 36.8,
+    "shap_value": -0.1841,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Normothermic core temperature (36.8°C) lowers inflammatory deterioration weight."
+   },
+   {
+    "feature": "WBC_roll_min_6h",
+    "display_name": "6h Minimum White Blood Cell Count",
+    "current_value": 6.8,
+    "shap_value": -0.1565,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.157) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "SBP_roll_std_6h",
+    "display_name": "Sbp Roll Std 6H",
+    "current_value": 0.83,
+    "shap_value": 0.1216,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (0.83) increases model sepsis risk log-odds (+0.122)."
+   }
+  ],
+  "vital_signs_summary": {
+   "HR": 74.0,
+   "O2Sat": 98.0,
+   "Temp": 36.8,
+   "SBP": 120.0,
+   "MAP": 88.0,
+   "DBP": 72.0,
+   "Resp": 15.0,
+   "Lactate": 1.1,
+   "WBC": 6.8,
+   "Creatinine": null,
+   "Platelets": null
+  },
+  "clinical_disclaimer": "Decision-support research feature. Not an autonomous diagnostic device."
+ },
+ {
+  "stay_id": "stay-synth-004",
+  "patient_id": "pat-synth-001",
+  "prediction_time": "ICU Hour 10",
+  "prediction_horizon": "6_to_12_hours",
+  "risk_score": 0.0252,
+  "risk_tier": "HIGH",
+  "model_id": "omnimed-icu-lightgbm-v1",
+  "model_version": "1.0.0",
+  "decision_threshold": 0.02,
+  "calibration_method": "ISOTONIC_CALIBRATION",
+  "ece_score": 0.0005,
+  "calibrated_threshold": 0.02,
+  "monotone_constraints_active": true,
+  "reliability_bins": [
+   {
+    "bin_lower": 0.0,
+    "bin_upper": 0.1,
+    "avg_confidence": 0.0106,
+    "empirical_accuracy": 0.0104,
+    "count": 5585,
+    "gap": 0.0002
+   },
+   {
+    "bin_lower": 0.1,
+    "bin_upper": 0.2,
+    "avg_confidence": 0.1338,
+    "empirical_accuracy": 0.1364,
+    "count": 22,
+    "gap": 0.0025
+   },
+   {
+    "bin_lower": 0.2,
+    "bin_upper": 0.3,
+    "avg_confidence": 0.2,
+    "empirical_accuracy": 0.1111,
+    "count": 18,
+    "gap": 0.0889
+   }
+  ],
+  "data_quality_status": "ADEQUATE",
+  "stale_observations_warning": null,
+  "top_shap_attributions": [
+   {
+    "feature": "WBC_latest",
+    "display_name": "Wbc Latest",
+    "current_value": 17.0,
+    "shap_value": 0.5288,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (17.00) increases model sepsis risk log-odds (+0.529)."
+   },
+   {
+    "feature": "Temp_roll_max_6h",
+    "display_name": "6h Peak Core Temperature",
+    "current_value": 39.4,
+    "shap_value": 0.3152,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release."
+   },
+   {
+    "feature": "O2Sat_roll_max_6h",
+    "display_name": "O2Sat Roll Max 6H",
+    "current_value": 93.2,
+    "shap_value": -0.3057,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (93.20) contributes negatively (-0.306) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "BUN_roll_mean_6h",
+    "display_name": "6h Mean Blood Urea Nitrogen (BUN)",
+    "current_value": 17.0,
+    "shap_value": -0.2818,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.282) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "Resp_roll_min_6h",
+    "display_name": "Resp Roll Min 6H",
+    "current_value": 24.8,
+    "shap_value": 0.2401,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (24.80) increases model sepsis risk log-odds (+0.240)."
+   },
+   {
+    "feature": "HR_roll_min_6h",
+    "display_name": "6h Minimum Heart Rate",
+    "current_value": 109.2,
+    "shap_value": -0.1456,
+    "direction": "DECREASES_RISK",
+    "clinical_rationale": "Observed value (109.20) contributes negatively (-0.146) relative to the Sepsis-3 training cohort baseline."
+   },
+   {
+    "feature": "SBP_roll_min_6h",
+    "display_name": "Sbp Roll Min 6H",
+    "current_value": 80.0,
+    "shap_value": 0.1401,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Measured value (80.00) increases model sepsis risk log-odds (+0.140)."
+   },
+   {
+    "feature": "Lactate_latest",
+    "display_name": "Latest Serum Lactate",
+    "current_value": 5.8,
+    "shap_value": 0.1372,
+    "direction": "INCREASES_RISK",
+    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion."
+   }
+  ],
+  "vital_signs_summary": {
+   "HR": 126.0,
+   "O2Sat": 89.0,
+   "Temp": 39.4,
+   "SBP": 80.0,
+   "MAP": 52.0,
+   "DBP": 43.0,
+   "Resp": 32.0,
+   "Lactate": 5.8,
+   "WBC": 17.0,
+   "Creatinine": null,
+   "Platelets": null
+  },
+  "clinical_disclaimer": "Decision-support research feature. Not an autonomous diagnostic device."
+ }
+]

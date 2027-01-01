@@ -23,7 +23,19 @@ Butir 1 dan 2 adalah hasil hitung. Hubungannya dengan skor rendah adalah kesimpu
 
 ## Skor awal pada data contoh
 
-Skor yang langsung terlihat saat aplikasi pertama dibuka (misalnya CRITICAL 0,185 untuk `stay-synth-001`) **ditulis tangan di data contoh, bukan keluaran model**. Setelah analisis dijalankan ulang, skor model yang sebenarnya muncul.
+Sebelumnya, skor yang tampil saat aplikasi pertama dibuka (misalnya CRITICAL 0,185 untuk `stay-synth-001`) ditulis tangan. Sekarang semuanya keluaran model asli, dihitung oleh `icu_pipeline/build_seed_predictions.py` dan dijaga oleh tes otomatis.
+
+| Pasien contoh | Skor | Tingkat |
+|---|---|---|
+| Aplikasi, `stay-synth-001` (memburuk, suhu turun) | 0,0024 | LOW |
+| Aplikasi, `stay-synth-002` (stabil) | 0,0000 | LOW |
+| Aplikasi, `stay-synth-003` (serangan jantung) | 0,0024 | LOW |
+| Aplikasi, `stay-synth-004` (syok sepsis) | 0,0136 | MODERATE |
+| Mode demo, `stay-synth-001` (memburuk, demam) | 0,0252 | HIGH |
+| Mode demo, `stay-synth-002` (stabil) | 0,0000 | LOW |
+| Mode demo, `stay-synth-004` (syok sepsis, demam) | 0,0252 | HIGH |
+
+Karena tidak ada skor yang melewati batas waspada, aplikasi asli dimulai tanpa peringatan ICU. Mode demo memakai data pasien yang berbeda dan dimulai dengan dua peringatan.
 
 ## Artinya bagi pengguna
 

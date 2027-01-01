@@ -9,6 +9,7 @@ use crate::{
     audit::{record_audit_event, AuditEntry},
     auth::{hash_password, sha256_hex},
     config::AppConfig,
+    models::InternalIcuPredictResponse,
 };
 
 pub async fn init_db(config: &AppConfig) -> Result<SqlitePool, String> {
@@ -574,6 +575,8 @@ async fn provision_initial_accounts_and_synthetic_data(
     Ok(())
 }
 
+const ICU_SEED_PREDICTIONS: &str = include_str!("../assets/icu_seed_predictions.json");
+
 const SAMPLE_CXR_PNG: &[u8] = include_bytes!("../assets/sample_cxr.png");
 
 /// Generates a valid, standards-compliant 8-bit grayscale PNG image with an
@@ -995,286 +998,78 @@ async fn provision_icu_synthetic_demonstration_data(pool: &SqlitePool) -> Result
     .await
     .map_err(|e| format!("Failed to insert icu_model-002: {}", e))?;
 
-    // 5. Seed Initial Predictions & Alerts across all seeded stays
-    let shap_001 = serde_json::json!([
-        {
-            "feature": "pulse_pressure",
-            "display_name": "Pulse Pressure (SBP - DBP)",
-            "current_value": 36.0,
-            "shap_value": 0.384,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Narrowing pulse pressure indicates diminishing stroke volume, hypovolemia, or severe systemic vasoconstriction."
-        },
-        {
-            "feature": "Lactate_roll_max_6h",
-            "display_name": "6h Peak Serum Lactate (Hypoperfusion)",
-            "current_value": 3.7,
-            "shap_value": 0.312,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Peak 6-hour serum lactate > 2.0 mmol/L is a hallmark Sepsis-3 criterion for cryptic or overt septic shock."
-        },
-        {
-            "feature": "Temp_roll_min_6h",
-            "display_name": "6h Minimum Core Temperature",
-            "current_value": 35.6,
-            "shap_value": 0.215,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Hypothermia (< 36°C) is a high-risk Sepsis-3 manifestation associated with impaired immune response and shock."
-        },
-        {
-            "feature": "WBC_roll_min_6h",
-            "display_name": "6h Minimum White Blood Cell Count",
-            "current_value": 3.1,
-            "shap_value": 0.142,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Leukopenia (< 4.0 x 10^3/uL) or leukocytosis reflects acute systemic immune activation or consumption."
-        },
-        {
-            "feature": "HR_roll_max_6h",
-            "display_name": "6h Peak Heart Rate (Tachycardia)",
-            "current_value": 120.0,
-            "shap_value": 0.118,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Sustained tachycardia represents compensatory sympathetic surge in response to vasodilation or pyrexia."
-        },
-        {
-            "feature": "MAP_latest",
-            "display_name": "Latest Mean Arterial Pressure (MAP)",
-            "current_value": 66.0,
-            "shap_value": -0.092,
-            "direction": "DECREASES_RISK",
-            "clinical_rationale": "MAP remains marginally above critical organ-hypoperfusion threshold (>= 65 mmHg), partially moderating immediate shock risk."
+    // 5. Prediksi awal: keluaran model asli, dihitung oleh
+    // ai-service-python/icu_pipeline/build_seed_predictions.py. Jangan diisi manual.
+    let predictions: Vec<InternalIcuPredictResponse> = serde_json::from_str(ICU_SEED_PREDICTIONS)
+        .map_err(|e| format!("Invalid ICU seed predictions: {}", e))?;
+    for p in predictions {
+        let suffix = p.stay_id.trim_start_matches("stay-synth-");
+        let pred_id = format!("pred-synth-{}", suffix);
+        // Pasien 003 hanya boleh dibuka dokter lain, jadi dicatat atas nama admin.
+        let requested_by = if suffix == "003" { "usr-admin-001" } else { "usr-clinician-001" };
+        let to_json = |v: serde_json::Result<String>| {
+            v.map_err(|e| format!("Failed to encode {}: {}", pred_id, e))
+        };
+
+        sqlx::query(
+            r#"
+            INSERT INTO icu_predictions (
+                id, stay_id, patient_id, requested_by, prediction_time, prediction_horizon,
+                risk_score, risk_tier, decision_threshold, model_id, model_version,
+                data_quality_status, stale_warning, calibration_method, ece_score,
+                calibrated_threshold, monotone_constraints_active, reliability_bins_json,
+                shap_attributions_json, vital_summary_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(&pred_id)
+        .bind(&p.stay_id)
+        .bind(&p.patient_id)
+        .bind(requested_by)
+        .bind(&p.prediction_time)
+        .bind(&p.prediction_horizon)
+        .bind(p.risk_score)
+        .bind(&p.risk_tier)
+        .bind(p.decision_threshold)
+        .bind(&p.model_id)
+        .bind(&p.model_version)
+        .bind(&p.data_quality_status)
+        .bind(&p.stale_observations_warning)
+        .bind(&p.calibration_method)
+        .bind(p.ece_score)
+        .bind(p.calibrated_threshold)
+        .bind(i64::from(p.monotone_constraints_active))
+        .bind(to_json(serde_json::to_string(&p.reliability_bins))?)
+        .bind(to_json(serde_json::to_string(&p.top_shap_attributions))?)
+        .bind(p.vital_signs_summary.to_string())
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to insert {}: {}", pred_id, e))?;
+
+        // Aturan yang sama dengan trigger_icu_prediction.
+        if p.risk_tier == "HIGH" || p.risk_tier == "CRITICAL" {
+            sqlx::query(
+                r#"
+                INSERT INTO icu_alerts (
+                    id, prediction_id, stay_id, patient_id, risk_tier, risk_score,
+                    alert_time, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TRIGGERED', ?)
+                "#,
+            )
+            .bind(format!("alert-synth-{}", suffix))
+            .bind(&pred_id)
+            .bind(&p.stay_id)
+            .bind(&p.patient_id)
+            .bind(&p.risk_tier)
+            .bind(p.risk_score)
+            .bind(&now)
+            .bind(&now)
+            .execute(pool)
+            .await
+            .map_err(|e| format!("Failed to insert alert for {}: {}", pred_id, e))?;
         }
-    ]).to_string();
-
-    let vital_001 = serde_json::json!({
-        "HR": 120.0, "SBP": 90.0, "DBP": 54.0, "MAP": 66.0, "Resp": 26.0,
-        "Temp": 35.6, "O2Sat": 92.0, "Lactate": 3.7, "WBC": 3.1, "Creatinine": 1.88, "Platelets": 138.0
-    }).to_string();
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_predictions (
-            id, stay_id, patient_id, requested_by, prediction_time, prediction_horizon,
-            risk_score, risk_tier, decision_threshold, model_id, model_version,
-            data_quality_status, stale_warning, calibration_method, ece_score,
-            calibrated_threshold, monotone_constraints_active, reliability_bins_json,
-            shap_attributions_json, vital_summary_json, created_at
-        ) VALUES (
-            'pred-synth-001', 'stay-synth-001', 'pat-synth-001', 'usr-clinician-001',
-            'ICU Hour 14', '6_to_12_hours', 0.185, 'CRITICAL', 0.0200,
-            'omnimed-icu-lightgbm-v1', '2.0.0', 'ADEQUATE', NULL,
-            'ISOTONIC_CALIBRATION', 0.0005, 0.0200, 1, ?,
-            ?, ?, ?
-        )
-        "#,
-    )
-    .bind(primary_bins_json)
-    .bind(&shap_001)
-    .bind(&vital_001)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert pred-synth-001: {}", e))?;
-
-    let shap_002 = serde_json::json!([
-        {
-            "feature": "pulse_pressure",
-            "display_name": "Pulse Pressure (SBP - DBP)",
-            "current_value": 45.0,
-            "shap_value": -0.182,
-            "direction": "DECREASES_RISK",
-            "clinical_rationale": "Normal pulse pressure reflects preserved stroke volume and arterial compliance."
-        },
-        {
-            "feature": "Lactate_roll_max_6h",
-            "display_name": "6h Peak Serum Lactate (Hypoperfusion)",
-            "current_value": 1.0,
-            "shap_value": -0.145,
-            "direction": "DECREASES_RISK",
-            "clinical_rationale": "Normal serum lactate (<= 1.5 mmol/L) indicates adequate systemic tissue oxygenation."
-        },
-        {
-            "feature": "HR_roll_max_6h",
-            "display_name": "6h Peak Heart Rate (Tachycardia)",
-            "current_value": 76.0,
-            "shap_value": -0.094,
-            "direction": "DECREASES_RISK",
-            "clinical_rationale": "Normocardia indicates absence of sympathetic compensatory stress."
-        }
-    ]).to_string();
-
-    let vital_002 = serde_json::json!({
-        "HR": 76.0, "SBP": 119.0, "DBP": 74.0, "MAP": 90.0, "Resp": 15.0,
-        "Temp": 36.9, "O2Sat": 99.0, "Lactate": 1.0, "WBC": 7.2
-    }).to_string();
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_predictions (
-            id, stay_id, patient_id, requested_by, prediction_time, prediction_horizon,
-            risk_score, risk_tier, decision_threshold, model_id, model_version,
-            data_quality_status, stale_warning, calibration_method, ece_score,
-            calibrated_threshold, monotone_constraints_active, reliability_bins_json,
-            shap_attributions_json, vital_summary_json, created_at
-        ) VALUES (
-            'pred-synth-002', 'stay-synth-002', 'pat-synth-002', 'usr-clinician-001',
-            'ICU Hour 8', '6_to_12_hours', 0.0085, 'LOW', 0.0200,
-            'omnimed-icu-lightgbm-v1', '2.0.0', 'ADEQUATE', NULL,
-            'ISOTONIC_CALIBRATION', 0.0005, 0.0200, 1, ?,
-            ?, ?, ?
-        )
-        "#,
-    )
-    .bind(primary_bins_json)
-    .bind(&shap_002)
-    .bind(&vital_002)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert pred-synth-002: {}", e))?;
-
-    let shap_003 = serde_json::json!([
-        {
-            "feature": "HR_roll_max_6h",
-            "display_name": "6h Peak Heart Rate (Tachycardia)",
-            "current_value": 90.4,
-            "shap_value": 0.042,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Mildly elevated heart rate under CCU observation."
-        },
-        {
-            "feature": "Lactate_latest",
-            "display_name": "Latest Serum Lactate",
-            "current_value": 1.5,
-            "shap_value": -0.038,
-            "direction": "DECREASES_RISK",
-            "clinical_rationale": "Lactate remains within upper normal reference limits."
-        }
-    ]).to_string();
-
-    let vital_003 = serde_json::json!({
-        "HR": 90.4, "SBP": 111.2, "DBP": 67.6, "MAP": 82.1, "Resp": 19.6,
-        "Temp": 37.2, "O2Sat": 96.0, "Lactate": 1.5, "WBC": 9.4, "Creatinine": 1.2, "Platelets": 195.0
-    }).to_string();
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_predictions (
-            id, stay_id, patient_id, requested_by, prediction_time, prediction_horizon,
-            risk_score, risk_tier, decision_threshold, model_id, model_version,
-            data_quality_status, stale_warning, calibration_method, ece_score,
-            calibrated_threshold, monotone_constraints_active, reliability_bins_json,
-            shap_attributions_json, vital_summary_json, created_at
-        ) VALUES (
-            'pred-synth-003', 'stay-synth-003', 'pat-synth-003', 'usr-admin-001',
-            'ICU Hour 8', '6_to_12_hours', 0.024, 'MODERATE', 0.0200,
-            'omnimed-icu-lightgbm-v1', '2.0.0', 'ADEQUATE', NULL,
-            'ISOTONIC_CALIBRATION', 0.0005, 0.0200, 1, ?,
-            ?, ?, ?
-        )
-        "#,
-    )
-    .bind(primary_bins_json)
-    .bind(&shap_003)
-    .bind(&vital_003)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert pred-synth-003: {}", e))?;
-
-    let shap_004 = serde_json::json!([
-        {
-            "feature": "Lactate_roll_max_6h",
-            "display_name": "6h Peak Serum Lactate (Hypoperfusion)",
-            "current_value": 2.52,
-            "shap_value": 0.295,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Peak 6-hour serum lactate > 2.0 mmol/L is a hallmark Sepsis-3 criterion for cryptic or overt septic shock."
-        },
-        {
-            "feature": "Resp_roll_max_6h",
-            "display_name": "6h Peak Respiratory Rate (Tachypnea)",
-            "current_value": 23.6,
-            "shap_value": 0.214,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Tachypnea (>= 22 breaths/min) is a core qSOFA indicator of respiratory compensation for acidemia or hypoxia."
-        },
-        {
-            "feature": "Creatinine_latest",
-            "display_name": "Latest Serum Creatinine",
-            "current_value": 4.68,
-            "shap_value": 0.176,
-            "direction": "INCREASES_RISK",
-            "clinical_rationale": "Severe azotemia (> 4.0 mg/dL) reflects acute kidney injury and septic renal hypoperfusion."
-        }
-    ]).to_string();
-
-    let vital_004 = serde_json::json!({
-        "HR": 84.6, "SBP": 112.0, "DBP": 64.8, "MAP": 80.6, "Resp": 23.6,
-        "Temp": 37.3, "O2Sat": 93.8, "Lactate": 2.52, "WBC": 6.74, "Creatinine": 4.68, "Platelets": 217.0
-    }).to_string();
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_predictions (
-            id, stay_id, patient_id, requested_by, prediction_time, prediction_horizon,
-            risk_score, risk_tier, decision_threshold, model_id, model_version,
-            data_quality_status, stale_warning, calibration_method, ece_score,
-            calibrated_threshold, monotone_constraints_active, reliability_bins_json,
-            shap_attributions_json, vital_summary_json, created_at
-        ) VALUES (
-            'pred-synth-004', 'stay-synth-004', 'pat-synth-001', 'usr-clinician-001',
-            'ICU Hour 6', '6_to_12_hours', 0.148, 'CRITICAL', 0.0200,
-            'omnimed-icu-lightgbm-v1', '2.0.0', 'ADEQUATE', NULL,
-            'ISOTONIC_CALIBRATION', 0.0005, 0.0200, 1, ?,
-            ?, ?, ?
-        )
-        "#,
-    )
-    .bind(primary_bins_json)
-    .bind(&shap_004)
-    .bind(&vital_004)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert pred-synth-004: {}", e))?;
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_alerts (
-            id, prediction_id, stay_id, patient_id, risk_tier, risk_score,
-            alert_time, status, cooldown_until, acknowledged_by, acknowledged_at,
-            acknowledgement_notes, created_at
-        ) VALUES (
-            'alert-synth-001', 'pred-synth-001', 'stay-synth-001', 'pat-synth-001',
-            'CRITICAL', 0.185, ?, 'TRIGGERED', NULL, NULL, NULL, NULL, ?
-        )
-        "#,
-    )
-    .bind(&now)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert alert-synth-001: {}", e))?;
-
-    sqlx::query(
-        r#"
-        INSERT INTO icu_alerts (
-            id, prediction_id, stay_id, patient_id, risk_tier, risk_score,
-            alert_time, status, cooldown_until, acknowledged_by, acknowledged_at,
-            acknowledgement_notes, created_at
-        ) VALUES (
-            'alert-synth-004', 'pred-synth-004', 'stay-synth-004', 'pat-synth-001',
-            'CRITICAL', 0.148, ?, 'TRIGGERED', NULL, NULL, NULL, NULL, ?
-        )
-        "#,
-    )
-    .bind(&now)
-    .bind(&now)
-    .execute(pool)
-    .await
-    .map_err(|e| format!("Failed to insert alert-synth-004: {}", e))?;
+    }
 
     Ok(())
 }

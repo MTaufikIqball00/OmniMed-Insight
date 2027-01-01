@@ -346,3 +346,21 @@ def test_zero_calibrated_threshold_not_overridden_in_models_endpoint(monkeypatch
     assert icu_entry["decision_threshold"] == 0.0
     assert icu_entry["ece_score"] == 0.0
 
+
+def test_seeded_predictions_are_real_model_output():
+    import json
+
+    import pytest
+
+    from app.icu_engine import IcuEarlyWarningEngine
+    from icu_pipeline.build_seed_predictions import INPUTS_PATH, OUTPUT_PATHS, compute_predictions
+
+    engine = IcuEarlyWarningEngine()
+    inputs = json.loads(INPUTS_PATH.read_text(encoding="utf-8"))
+    for target, path in OUTPUT_PATHS.items():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        fresh = compute_predictions(engine, inputs[target])
+        assert [p["stay_id"] for p in stored] == [p["stay_id"] for p in fresh]
+        for old, new in zip(stored, fresh):
+            assert old["risk_tier"] == new["risk_tier"], "Run: python -m icu_pipeline.build_seed_predictions"
+            assert old["risk_score"] == pytest.approx(new["risk_score"], abs=1e-4)

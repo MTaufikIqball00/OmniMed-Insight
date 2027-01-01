@@ -15,10 +15,15 @@ after(() => fs.rmSync(outDir, { recursive: true, force: true }));
 for (const name of ["api", "cloudFallback", "plainLanguage"]) {
   const src = fs.readFileSync(path.join(rootDir, "src", "lib", `${name}.ts`), "utf8");
   const { outputText } = ts.transpileModule(src, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   });
   fs.writeFileSync(path.join(outDir, `${name}.js`), outputText);
 }
+
+fs.copyFileSync(
+  path.join(rootDir, "src", "lib", "icuDemoPredictions.json"),
+  path.join(outDir, "icuDemoPredictions.json")
+);
 
 /** Muat ulang modul, setara dengan memuat ulang halaman. */
 function loadApi() {
@@ -183,4 +188,25 @@ test("Gambar yang asing bagi AI diberi peringatan walaupun skornya tinggi", () =
   const text = plain.uncertaintyText("HIGH_UNCERTAINTY", "OUT_OF_DISTRIBUTION: distance 0.17");
   assert.equal(text.label, "Gambar ini asing bagi AI");
   assert.equal(text.tone, "alert");
+});
+
+test("Mode demo: skor ICU dihitung model asli dari data yang tampil di layar", async () => {
+  serverOff();
+  const api = loadApi();
+  await api.apiFetch("/api/auth/login", post({ email: "admin@omnimed-insight.local", password: "OmniMed!Admin#2026" }));
+  const inputs = JSON.parse(
+    fs.readFileSync(path.join(rootDir, "..", "ai-service-python", "icu_pipeline", "seed_inputs.json"), "utf8")
+  ).demo;
+  const { stays } = await api.apiFetch("/api/icu/stays");
+  assert.deepEqual(stays.map((s) => s.stay_id), inputs.map((s) => s.stay_id));
+  for (const input of inputs) {
+    const { observations, predictions, alerts } = await api.apiFetch(`/api/icu/stays/${input.stay_id}`);
+    assert.deepEqual(
+      observations.map((o) => [o.iculos_hour, o.variable_name, o.valuenum]),
+      input.observations,
+      "Data pasien berubah: perbarui seed_inputs.json, lalu jalankan icu_pipeline.build_seed_predictions"
+    );
+    const alarming = ["HIGH", "CRITICAL"].includes(predictions[0].risk_tier);
+    assert.equal(alerts.length, alarming ? 1 : 0);
+  }
 });

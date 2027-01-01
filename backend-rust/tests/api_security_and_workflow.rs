@@ -16,6 +16,11 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 async fn setup_test_app() -> (axum::Router, TempDir) {
+    let (app, temp_dir, _) = setup_test_app_with_db().await;
+    (app, temp_dir)
+}
+
+async fn setup_test_app_with_db() -> (axum::Router, TempDir, sqlx::SqlitePool) {
     let temp_dir = TempDir::new().expect("Failed to create temp dir");
     let mut cfg = AppConfig::from_env();
     cfg.database_url = "sqlite::memory:".to_string();
@@ -27,12 +32,12 @@ async fn setup_test_app() -> (axum::Router, TempDir) {
     let pool = init_db(&cfg).await.expect("Failed to init test DB");
     let client = reqwest::Client::new();
     let state = Arc::new(AppState {
-        db: pool,
+        db: pool.clone(),
         config: cfg,
         http_client: client,
     });
 
-    (build_app_router(state), temp_dir)
+    (build_app_router(state), temp_dir, pool)
 }
 
 async fn login_as(app: &axum::Router, email: &str, password: &str) -> (String, String) {
@@ -291,7 +296,23 @@ async fn test_icu_stays_listing_and_rbac_boundaries() {
 
 #[tokio::test]
 async fn test_icu_workspace_idor_and_alert_lifecycle() {
-    let (app, _tmp) = setup_test_app().await;
+    let (app, _tmp, db) = setup_test_app_with_db().await;
+
+    // The real model raises no alert for the seeded patients, so add one to act on.
+    sqlx::query(
+        r#"
+        INSERT INTO icu_alerts (
+            id, prediction_id, stay_id, patient_id, risk_tier, risk_score,
+            alert_time, status, created_at
+        ) VALUES (
+            'alert-test-001', 'pred-synth-001', 'stay-synth-001', 'pat-synth-001',
+            'HIGH', 0.03, '2026-11-10T16:00:00Z', 'TRIGGERED', '2026-11-10T16:00:00Z'
+        )
+        "#,
+    )
+    .execute(&db)
+    .await
+    .unwrap();
 
     let (clin_token, _) = login_as(&app, "clinician@omnimed-insight.local", "Clinician!2026").await;
     let (rev_token, _) = login_as(&app, "reviewer@omnimed-insight.local", "Reviewer!2026").await;
@@ -334,7 +355,7 @@ async fn test_icu_workspace_idor_and_alert_lifecycle() {
     // 3. Readonly user blocked from acknowledging alert
     let ro_ack = Request::builder()
         .method("POST")
-        .uri("/api/icu/alerts/alert-synth-001/acknowledge")
+        .uri("/api/icu/alerts/alert-test-001/acknowledge")
         .header(header::AUTHORIZATION, format!("Bearer {}", read_token))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(
@@ -344,10 +365,10 @@ async fn test_icu_workspace_idor_and_alert_lifecycle() {
     let ro_resp = app.clone().oneshot(ro_ack).await.unwrap();
     assert_eq!(ro_resp.status(), StatusCode::FORBIDDEN);
 
-    // 4. Reviewer acknowledges alert-synth-001
+    // 4. Reviewer acknowledges alert-test-001
     let ack_req = Request::builder()
         .method("POST")
-        .uri("/api/icu/alerts/alert-synth-001/acknowledge")
+        .uri("/api/icu/alerts/alert-test-001/acknowledge")
         .header(header::AUTHORIZATION, format!("Bearer {}", rev_token))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(
@@ -491,3 +512,50 @@ async fn test_research_telemetry_serde_defaults_and_idempotent_column_upgrade() 
     ensure_research_telemetry_columns(&pool).await.unwrap();
 }
 
+#[tokio::test]
+async fn test_seeded_icu_predictions_match_the_seeded_observations() {
+    let (_app, _tmp, db) = setup_test_app_with_db().await;
+    let inputs: Value = serde_json::from_str(include_str!(
+        "../../ai-service-python/icu_pipeline/seed_inputs.json"
+    ))
+    .unwrap();
+    let outputs: Value =
+        serde_json::from_str(include_str!("../assets/icu_seed_predictions.json")).unwrap();
+
+    for (input, output) in inputs["backend"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(outputs.as_array().unwrap())
+    {
+        let stay_id = input["stay_id"].as_str().unwrap();
+        assert_eq!(output["stay_id"], stay_id);
+
+        // If this fails: update seed_inputs.json, then run icu_pipeline.build_seed_predictions.
+        let rows: Vec<(i64, String, f64)> = sqlx::query_as(
+            "SELECT iculos_hour, variable_name, valuenum FROM icu_observations WHERE stay_id = ? ORDER BY iculos_hour, rowid",
+        )
+        .bind(stay_id)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        let expected: Vec<(i64, String, f64)> =
+            serde_json::from_value(input["observations"].clone()).unwrap();
+        assert_eq!(rows.len(), expected.len(), "{stay_id}");
+        for (row, want) in rows.iter().zip(&expected) {
+            assert!(
+                row.0 == want.0 && row.1 == want.1 && (row.2 - want.2).abs() < 1e-9,
+                "{stay_id}: {row:?} != {want:?}"
+            );
+        }
+
+        let (score, tier): (f64, String) =
+            sqlx::query_as("SELECT risk_score, risk_tier FROM icu_predictions WHERE stay_id = ?")
+                .bind(stay_id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(score, output["risk_score"].as_f64().unwrap());
+        assert_eq!(tier, output["risk_tier"].as_str().unwrap());
+    }
+}
