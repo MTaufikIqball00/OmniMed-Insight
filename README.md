@@ -1,8 +1,45 @@
-# OmniMed Insight (XAI)
+# OmniMed Insight
 
-<p align="center">
-  <strong>Multimodal Clinical Decision-Support, Explainable Medical AI (Grad-CAM), Evidence-Grounded Report Drafting & HL7 FHIR R4 Interoperability Platform</strong>
-</p>
+**AI medis yang menunjukkan alasannya.** Aplikasi ini membantu membaca rontgen dan MRI, memantau pasien ICU, lalu menjelaskan hasilnya dalam bahasa sehari-hari.
+
+> **Bukan alat diagnosis.** Ini proyek belajar dan riset dengan data pasien buatan. Jika Anda sakit, temui tenaga kesehatan.
+
+![Halaman Gambar Medis: peta fokus AI di kiri dan penjelasannya di kanan](docs/image/gambar-medis.jpg)
+
+## Apa yang bisa dilakukan?
+
+| Fitur | Penjelasan singkat |
+| :--- | :--- |
+| **Membaca gambar medis** | AI mewarnai bagian foto yang paling ia perhatikan, lalu menjelaskan artinya. |
+| **Memantau pasien ICU** | Tanda vital dibandingkan dengan nilai normal, disertai perkiraan risiko sepsis 6–12 jam ke depan. |
+| **Peringatan saat AI meragukan** | Bila skor AI rendah tetapi tanda vital pasien tidak normal, aplikasi meminta Anda tidak mengandalkan skor itu. |
+| **Laporan** | Draf disusun otomatis, lalu dokter mengesahkan atau menolaknya. Ada ringkasan sederhana yang bisa dicetak. |
+| **Panduan dan kamus** | Cara pakai dan arti istilah medis, langsung di dalam aplikasi. |
+| **Tampilan Sederhana / Detail** | Sederhana untuk orang awam, Detail untuk tenaga ahli. |
+
+![Halaman Pantauan ICU: peringatan muncul karena skor AI tidak sejalan dengan tanda vital](docs/image/pantauan-icu.jpg)
+
+![Halaman Laporan: ringkasan bahasa sederhana dan keputusan dokter](docs/image/laporan.jpg)
+
+## Cara mencoba
+
+1. Pasang [Node.js](https://nodejs.org), [Python 3.10+](https://www.python.org/downloads/), dan [Rust](https://rustup.rs).
+2. Pasang pustaka Python: `pip install -r ai-service-python/requirements.txt`
+3. Klik dua kali `run-local.bat` (Windows), atau jalankan `./run-local.sh` (macOS/Linux).
+4. Buka <http://127.0.0.1:3100> dan tekan **Masuk sebagai Dokter**.
+
+**Hanya ingin melihat-lihat?** Cukup Node.js. Jalankan `npm install`, lalu `npm run dev`. Aplikasi masuk ke **mode demo**: semua hasil AI adalah simulasi dan ditandai pita kuning di atas halaman.
+
+## Yang perlu diketahui
+
+- Model gambar bawaan **belum dilatih untuk mengenali penyakit**. Hasilnya hanya contoh cara kerja aplikasi.
+- Warna merah berarti "diperhatikan AI", bukan "sakit".
+- Model ICU bisa keliru. Pada data uji, model ini melewatkan sekitar 1 dari 3 tanda awal sepsis (sensitivitas 65,1%).
+- Jangan memasukkan data orang sungguhan.
+
+---
+
+# Dokumentasi teknis (English)
 
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-1.75%2B-orange?logo=rust" alt="Rust" />
@@ -14,8 +51,6 @@
   <img src="https://img.shields.io/badge/Status-Fully%20Tested-emerald" alt="Status" />
 </p>
 
----
-
 > [!IMPORTANT]
 > ### ⚠️ Mandatory Clinical Safety & Regulatory Notice
 > **OmniMed Insight (XAI) is an assistive clinical decision-support software platform developed exclusively for qualified healthcare professionals using synthetic test data.**
@@ -26,7 +61,6 @@
 ---
 
 ## 📑 Table of Contents
-- [📸 Platform Screenshots](#-platform-screenshots)
 - [1. System Architecture](#1-system-architecture)
 - [2. Key Capabilities & Technical Highlights](#2-key-capabilities--technical-highlights)
 - [3. Port Allocation & Network Topology](#3-port-allocation--network-topology)
@@ -36,35 +70,6 @@
 - [7. Step-by-Step Clinical Workflow Guide](#7-step-by-step-clinical-workflow-guide)
 - [8. Automated Testing & Verification](#8-automated-testing--verification)
 - [9. Data Governance & Security Disclosures](#9-data-governance--security-disclosures)
-
----
-
-## 📸 Platform Screenshots
-
-### 1. Interactive Medical Image Viewer & PyTorch Grad-CAM XAI Workspace
-> *Interactive radiology canvas with pan, zoom (75%–300%), LUT invert, dynamic Grad-CAM opacity blending slider (65%), thermal activation scale legend, Shannon entropy uncertainty metrics, and anatomical quadrant attributions.*
-
-<p align="center">
-  <img src="docs/image/OmniMed.png" alt="Medical Image Viewer and Grad-CAM XAI Workspace" width="100%" />
-</p>
-
----
-
-### 2. Evidence-Grounded Report Drafting, Version History & Clinician Attestation
-> *Synthesized 5-part radiology report draft with version history tracking (`v1 APPROVED`), clinician context notes integration, evidence provenance chain citations, and signed clinical attestation.*
-
-<p align="center">
-  <img src="docs/image/OmniMed2.png" alt="Evidence-Grounded Report Drafting and Clinician Sign-Off" width="100%" />
-</p>
-
----
-
-### 3. HL7 FHIR R4 (v4.0.1) Interoperability & Bundle Validation
-> *Automated structural and terminology validation generating verified HL7 FHIR R4 JSON bundles containing `Patient`, `Practitioner`, `Encounter`, `Observation`, `ImagingStudy`, and `DiagnosticReport` resources with `HTEST` synthetic security tags.*
-
-<p align="center">
-  <img src="docs/image/OmniMed3.png" alt="HL7 FHIR R4 Interoperability and Bundle Validator" width="100%" />
-</p>
 
 ---
 
@@ -203,11 +208,19 @@ OmniMed Insight/
 │   ├── src/
 │   │   ├── app/
 │   │   │   ├── layout.tsx         # Root layout & third-party error boundary
-│   │   │   ├── page.tsx           # Multimodal clinical workspace (6 Tabs)
+│   │   │   ├── page.tsx           # Multimodal clinical workspace (role-aware tabs)
 │   │   │   └── globals.css        # Tailwind directives & medical utility styles
-│   │   └── components/
-│   │       ├── MedicalImageViewer.tsx       # Interactive canvas viewer (LUT, Zoom, Pan)
-│   │       └── IcuEarlyWarningWorkspace.tsx # Longitudinal ICU vitals, SHAP & alert console
+│   │   ├── components/
+│   │   │   ├── MedicalImageViewer.tsx       # Interactive canvas viewer (LUT, Zoom, Pan)
+│   │   │   ├── IcuEarlyWarningWorkspace.tsx # Longitudinal ICU vitals, SHAP & alert console
+│   │   │   ├── VitalsCheck.tsx    # Latest vitals vs. normal ranges
+│   │   │   ├── CaseSteps.tsx      # Case progress and next step
+│   │   │   ├── GuideTab.tsx       # In-app guide, FAQ and glossary
+│   │   │   └── PlainUi.tsx        # Simple/Detail view and term popovers
+│   │   └── lib/
+│   │       ├── api.ts             # API client, live/demo source selection
+│   │       ├── cloudFallback.ts   # In-browser demo simulation
+│   │       └── plainLanguage.ts   # Plain-language labels, ranges, glossary
 │   └── __tests__/                 # Frontend contract & contract tests
 ├── data/                          # Local application state (gitignored)
 │   ├── omnimed.db                 # SQLite relational database
@@ -272,7 +285,7 @@ The local development seed provides pre-configured role accounts to test access 
 | Role | Email | Password | Assigned Permissions |
 | :--- | :--- | :--- | :--- |
 | **Clinician** | `clinician@omnimed-insight.local` | `Clinician!2026` | Register patients, open cases, upload scans, run Grad-CAM XAI, trigger ICU Sepsis-3 predictions, acknowledge ICU alerts, author/edit drafts. Assigned to `pat-synth-001` and `pat-synth-002`. |
-| **System Admin** | `admin@omnimed-insight.local` | `AdminAlpha2026!` | Manage users, view full audit log trail, access all patient cases and ICU stays across departments. |
+| **System Admin** | `admin@omnimed-insight.local` | `OmniMed!Admin#2026` | Manage users, view full audit log trail, access all patient cases and ICU stays across departments. |
 | **Senior Reviewer** | `reviewer@omnimed-insight.local` | `Reviewer!2026` | Inspect completed cases, review XAI evidence, approve or reject report drafts. (Write/Edit disabled). |
 | **Clinical Observer** | `readonly@omnimed-insight.local` | `Readonly!2026` | Read-only view of patient charts and completed reports. (All mutations blocked). |
 | **Isolated Clinician** | `dr.other@omnimed-insight.local` | `Clinician!2026` | Assigned exclusively to `pat-synth-003`. Used for testing cross-patient IDOR boundaries. |
@@ -281,28 +294,16 @@ The local development seed provides pre-configured role accounts to test access 
 
 ## 7. Step-by-Step Clinical Workflow Guide
 
-1. **Sign In**: Log in as `clinician@omnimed-insight.local` with password `Clinician!2026`.
-2. **Patient & Case Registry**:
-   * Navigate to the **Patients & Cases** tab.
-   * Click **`+ Tambah Pasien Baru (+ Add Patient)`** to register a new synthetic patient with custom vitals and clinical history.
-   * On any patient card, click **`+ Buka Kasus Baru`** to launch a new CXR or Brain MRI imaging case.
-3. **Image & XAI Workspace**:
-   * Select a case. Upload a PA chest radiograph or brain MRI scan (PNG/JPEG).
-   * Click **`Execute Medical Image & Grad-CAM Analysis`**. PyTorch DenseNet-121 runs forward and backward passes, computing class logits and spatial sensitivity maps.
-   * Adjust the **Grad-CAM Opacity Slider** (0%–100%), switch **Invert LUT**, and zoom in to inspect attribution focus.
-   * Enter optional attending notes and click **`Generate Evidence-Grounded Report Draft →`**.
-4. **ICU Early Warning (6–12h)**:
-   * Switch to the **ICU Early Warning (6–12h)** tab to monitor active ICU stays (`MICU`, `SICU`, `CCU`, `MSICU`).
-   * Inspect longitudinal vital trajectories (`HR`, `MAP`, `SBP/DBP`, `Resp`, `SpO2`, `Temp`, `Lactate`), run live **LightGBM + Tree SHAP** risk inference, review local SHAP directional attributions, and sign off active sepsis alerts.
-5. **Report Drafting & Sign-Off**:
-   * The workspace switches to the **Report Drafting & Review** tab.
-   * Inspect the synthesized 5-part report (sourced facts, model predictions, Grad-CAM quadrant summary, impression narrative, and mandatory safety limitations).
-   * Switch between draft versions using the **Daftar Versi Laporan** bar (`v1`, `v2`, etc.).
-   * In the right column, enter clinical attestation notes and click **`Approve Draft`** or **`Reject Draft`**.
-6. **FHIR R4 Bundle Export**:
-   * Open the **FHIR R4 Bundle** tab to inspect or download the complete interoperable HL7 FHIR JSON bundle.
-7. **Audit & System Status**:
-   * Switch to the **Audit & System Status** tab to review the immutable audit log recording your actions with timestamp and user ID.
+The UI is in Indonesian; labels are quoted as shown on screen.
+
+1. **Sign in**: press **Masuk sebagai Dokter** (one click, no typing).
+2. **Patients** (*Pasien*): **Tambah pasien** registers a synthetic patient, **Buat kasus** opens a CXR or MRI case.
+3. **Images** (*Gambar Medis*): upload a PNG/JPEG, press **Minta AI membaca gambar**, then **Bandingkan** to compare the original with the Grad-CAM map. The occlusion option takes roughly 10–30 seconds.
+4. **Reports** (*Laporan*): press **Buat draf laporan**. A clinician or reviewer adds a note and chooses **Sahkan** or **Tolak**. **Cetak / simpan PDF** prints the plain-language summary only.
+5. **ICU** (*Pantauan ICU*): compare vitals with normal ranges, press **Hitung ulang risiko**, and record action on alerts with **Catat tindakan**. A warning appears when the score is LOW/MODERATE but three or more vitals are abnormal.
+6. **Detail view**: switch **Sederhana** to **Detail** for calibration metrics, SHAP values, LOINC codes, the FHIR bundle and the IDOR guard test.
+
+**Live vs. demo data**: the frontend probes `/health` once per page load. If the backend is unreachable, it uses an in-browser simulation and shows a persistent banner. Once connected, network failures surface as errors and never switch to simulated results.
 
 ---
 
@@ -332,9 +333,9 @@ cargo test
 ### 3. Frontend Contract, Type & Production Build Validation
 ```bash
 npm --prefix frontend run typecheck
-node --test frontend/__tests__/ui_contracts.test.mjs
+npm --prefix frontend test
 npm --prefix frontend run build
-# Output: 0 TypeScript errors, 4/4 contract tests passed, Next.js production build succeeded
+# Output: 0 TypeScript errors, 10/10 contract and behavior tests passed, Next.js production build succeeded
 ```
 
 ---
