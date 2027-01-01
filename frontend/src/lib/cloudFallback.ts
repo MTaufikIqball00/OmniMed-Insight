@@ -4,6 +4,7 @@ import {
   AuditLogRecord,
   AuthenticatedUser,
   ClinicalCaseRecord,
+  IcuAlertRecord,
   IcuModelRecord,
   IcuPredictionRecord,
   MedicalImageRecord,
@@ -39,9 +40,21 @@ interface CloudDemoState {
   jobs: AnalysisJobRecord[];
   reports: ReportDraftRecord[];
   audits: AuditLogRecord[];
+  /** Tindak lanjut peringatan ICU; tidak ada pada data demo versi lama. */
+  icuAcknowledgements?: Record<
+    string,
+    { acknowledged_by: string; acknowledged_at: string; acknowledgement_notes: string }
+  >;
 }
 
 const STORAGE_KEY = "omnimed_vercel_cloud_demo_state_v1";
+/** Sama dengan kata sandi bawaan backend, supaya tombol login cepat selalu cocok. */
+const DEMO_ADMIN_PASSWORD = "OmniMed!Admin#2026";
+
+/** Menghapus semua perubahan di mode demo dan kembali ke data contoh awal. */
+export function resetDemoData(): void {
+  window.localStorage.removeItem(STORAGE_KEY);
+}
 
 function getPermissionsForRole(role: UserRole): RolePermissions {
   switch (role) {
@@ -91,7 +104,7 @@ function createInitialSeedState(): CloudDemoState {
       {
         id: "usr-admin-001",
         email: "admin@omnimed-insight.local",
-        password: "Admin!2026",
+        password: DEMO_ADMIN_PASSWORD,
         full_name: "Dr. Elena Vance (System Admin)",
         role: "admin",
         specialty: "Clinical Informatics & Governance",
@@ -581,7 +594,14 @@ function loadState(): CloudDemoState {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
-    return JSON.parse(raw) as CloudDemoState;
+    const state = JSON.parse(raw) as CloudDemoState;
+    // Data demo lama menyimpan kata sandi admin yang tidak cocok dengan tombol login.
+    for (const u of state.users) {
+      if (u.id === "usr-admin-001" && u.password === "Admin!2026") {
+        u.password = DEMO_ADMIN_PASSWORD;
+      }
+    }
+    return state;
   } catch {
     return createInitialSeedState();
   }
@@ -723,7 +743,7 @@ export async function cloudFallbackRequest<T>(
       throw new ApiRequestError(
         401,
         "INVALID_CREDENTIALS",
-        "Invalid email or password. Use one of the Quick Demo Role Switcher accounts."
+        "Email atau kata sandi salah. Coba salah satu tombol akun contoh."
       );
     }
     state.currentUserEmail = found.email;
@@ -1398,11 +1418,19 @@ export async function cloudFallbackRequest<T>(
     const rep = state.reports.find((r) => r.id === repId);
     if (!rep) throw new ApiRequestError(404, "REPORT_NOT_FOUND", "Report not found");
     const body = parseJsonBody();
+    const reviewerNotes = String(body.reviewer_notes || "").trim();
+    if (reviewerNotes.length < 5) {
+      throw new ApiRequestError(
+        400,
+        "VALIDATION_ERROR",
+        "Catatan dokter wajib diisi (minimal 5 huruf)."
+      );
+    }
     const decision = String(body.decision || "APPROVE").toUpperCase();
     const now = new Date().toISOString();
     rep.status = decision === "REJECT" ? "REJECTED" : "APPROVED";
     rep.reviewer_id = currentUser.id;
-    rep.reviewer_notes = String(body.reviewer_notes || "Reviewed and verified in clinical workspace.");
+    rep.reviewer_notes = reviewerNotes;
     rep.reviewed_at = now;
     rep.updated_at = now;
 
@@ -1568,7 +1596,7 @@ export async function cloudFallbackRequest<T>(
     return { user: newUser } as unknown as T;
   }
 
-  const rolePatchMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
+  const rolePatchMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
   if (rolePatchMatch && method === "PATCH") {
     if (!perms.can_manage_users) {
       throw new ApiRequestError(403, "RBAC_FORBIDDEN", "Admin privileges required.");
@@ -1577,7 +1605,7 @@ export async function cloudFallbackRequest<T>(
     if (!u) throw new ApiRequestError(404, "USER_NOT_FOUND", "User not found");
     const body = parseJsonBody();
     if (body.role) u.role = body.role as UserRole;
-    if (typeof body.is_active === "number") u.is_active = body.is_active;
+    if (body.is_active !== undefined) u.is_active = body.is_active ? 1 : 0;
     saveState(state);
     return { user: u } as unknown as T;
   }
@@ -1948,6 +1976,15 @@ export async function cloudFallbackRequest<T>(
     },
   ];
 
+  // Terapkan tindak lanjut yang sudah disimpan pengguna ke peringatan contoh.
+  const fallbackAlerts = fallbackStays.flatMap((s) =>
+    s.active_alert ? [s.active_alert as IcuAlertRecord] : []
+  );
+  for (const alert of fallbackAlerts) {
+    const ack = state.icuAcknowledgements?.[alert.id];
+    if (ack) Object.assign(alert, ack, { status: "ACKNOWLEDGED" });
+  }
+
   if (pathname === "/api/icu/stays" && method === "GET") {
     return { stays: fallbackStays, total: fallbackStays.length } as unknown as T;
   }
@@ -2027,13 +2064,29 @@ export async function cloudFallbackRequest<T>(
   }
 
   if (pathname === "/api/icu/alerts" && method === "GET") {
-    const allAlerts = fallbackStays.map((s) => s.active_alert).filter(Boolean);
-    return { alerts: allAlerts } as unknown as T;
+    return { alerts: fallbackAlerts } as unknown as T;
   }
 
   const icuAckMatch = pathname.match(/^\/api\/icu\/alerts\/([^/]+)\/acknowledge$/);
   if (icuAckMatch && method === "POST") {
-    return { status: "ACKNOWLEDGED", alert_id: icuAckMatch[1] } as unknown as T;
+    if (currentUser.role === "readonly") {
+      throw new ApiRequestError(403, "RBAC_FORBIDDEN", "Pengamat tidak bisa menindaklanjuti peringatan.");
+    }
+    const alertId = icuAckMatch[1];
+    if (!fallbackAlerts.some((a) => a.id === alertId)) {
+      throw new ApiRequestError(404, "ALERT_NOT_FOUND", "Peringatan tidak ditemukan.");
+    }
+    state.icuAcknowledgements = {
+      ...state.icuAcknowledgements,
+      [alertId]: {
+        acknowledged_by: currentUser.full_name,
+        acknowledged_at: new Date().toISOString(),
+        acknowledgement_notes: String(parseJsonBody().notes || "").trim(),
+      },
+    };
+    recordAudit(state, currentUser, "ICU_ALERT", "ACKNOWLEDGE_ALERT", "icu_alert", alertId, "SUCCESS", "Acknowledged ICU deterioration alert");
+    saveState(state);
+    return { status: "ACKNOWLEDGED", alert_id: alertId } as unknown as T;
   }
 
   if (pathname === "/api/icu/models" && method === "GET") {

@@ -227,7 +227,6 @@ export class ApiRequestError extends Error {
 
 let inMemorySessionToken: string | null = null;
 let inMemoryCsrfToken: string | null = null;
-let backendOfflineDetected = false;
 
 export function setAuthTokens(sessionToken: string | null, csrfToken: string | null) {
   inMemorySessionToken = sessionToken;
@@ -245,11 +244,76 @@ export function getAuthHeaders(extra?: Record<string, string>): Record<string, s
   return headers;
 }
 
+/**
+ * Sumber data dipilih SEKALI per pemuatan halaman:
+ *  - "live": backend lokal menjawab, semua data dan hasil AI asli dari server.
+ *  - "demo": backend tidak ada, aplikasi memakai simulasi di browser.
+ *
+ * Setelah "live", kegagalan jaringan menjadi pesan error. Aplikasi tidak pernah
+ * pindah diam-diam ke simulasi, karena hasil simulasi bisa dikira hasil asli.
+ */
+export type DataSource = "live" | "demo";
+
+const PROBE_TIMEOUT_MS = 6_000;
+const REQUEST_TIMEOUT_MS = 20_000;
+/** Backend memberi AI waktu sampai 30 detik, jadi klien harus menunggu lebih lama. */
+const AI_REQUEST_TIMEOUT_MS = 45_000;
+
+let dataSourcePromise: Promise<DataSource> | null = null;
+
+export function getDataSource(): Promise<DataSource> {
+  if (!dataSourcePromise) {
+    dataSourcePromise = fetchWithTimeout(
+      `${API_BASE_URL}/health`,
+      {},
+      PROBE_TIMEOUT_MS
+    ).then(
+      () => "live" as const,
+      () => "demo" as const
+    );
+  }
+  return dataSourcePromise;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function liveFetch(path: string, options: RequestInit): Promise<Response> {
+  const isAiRequest = /\/(analyze|predict)$/.test(path);
+  try {
+    return await fetchWithTimeout(
+      `${API_BASE_URL}${path}`,
+      { ...options, credentials: "include" },
+      isAiRequest ? AI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+    );
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === "AbortError";
+    throw new ApiRequestError(
+      0,
+      timedOut ? "REQUEST_TIMEOUT" : "BACKEND_UNREACHABLE",
+      timedOut
+        ? "Server terlalu lama menjawab. Tunggu sebentar, lalu coba lagi."
+        : "Sambungan ke server terputus. Pastikan aplikasi server masih berjalan, lalu coba lagi."
+    );
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  if (backendOfflineDetected) {
+  if ((await getDataSource()) === "demo") {
     const { cloudFallbackRequest } = await import("./cloudFallback");
     return cloudFallbackRequest<T>(path, options);
   }
@@ -263,32 +327,17 @@ export async function apiFetch<T>(
     Object.assign(headers, options.headers);
   }
 
-  let resp: Response;
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-    resp = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-      credentials: "include",
-      signal: options.signal || controller.signal,
-    });
-    clearTimeout(timeoutId);
-  } catch {
-    backendOfflineDetected = true;
-    const { cloudFallbackRequest } = await import("./cloudFallback");
-    return cloudFallbackRequest<T>(path, options);
-  }
+  const resp = await liveFetch(path, { ...options, headers });
 
   if (!resp.ok) {
     let errorCode = `HTTP_${resp.status}`;
-    let message = `Request failed with status ${resp.status}`;
+    let message = `Permintaan gagal (kode ${resp.status}).`;
     try {
       const errBody = await resp.json();
       if (errBody.error_code) errorCode = errBody.error_code;
       if (errBody.message) message = errBody.message;
     } catch {
-      // fallback to status message
+      // jawaban bukan JSON: pakai pesan bawaan
     }
     throw new ApiRequestError(resp.status, errorCode, message);
   }
@@ -297,27 +346,20 @@ export async function apiFetch<T>(
 }
 
 export async function fetchAuthorizedImageBlobUrl(path: string): Promise<string> {
-  if (backendOfflineDetected) {
+  if ((await getDataSource()) === "demo") {
     const { cloudFallbackImageBlobUrl } = await import("./cloudFallback");
     return cloudFallbackImageBlobUrl(path);
   }
 
-  try {
-    const resp = await fetch(`${API_BASE_URL}${path}`, {
-      method: "GET",
-      headers: getAuthHeaders(),
-      credentials: "include",
-    });
-    if (!resp.ok) {
-      throw new Error(`Failed to load protected image (${resp.status})`);
-    }
-    const blob = await resp.blob();
-    return URL.createObjectURL(blob);
-  } catch {
-    backendOfflineDetected = true;
-    const { cloudFallbackImageBlobUrl } = await import("./cloudFallback");
-    return cloudFallbackImageBlobUrl(path);
+  const resp = await liveFetch(path, { headers: getAuthHeaders() });
+  if (!resp.ok) {
+    throw new ApiRequestError(
+      resp.status,
+      `HTTP_${resp.status}`,
+      `Gambar tidak bisa dimuat (kode ${resp.status}).`
+    );
   }
+  return URL.createObjectURL(await resp.blob());
 }
 
 // =============================================================================
