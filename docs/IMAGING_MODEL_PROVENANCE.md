@@ -109,12 +109,15 @@ Checkpoints exported to `ai-service-python/models/imaging/` follow the structure
   2. Validates `architecture == "densenet121"`, `num_classes == 4`, `class_codes`, `strict=True` state loading, finite weights (`torch.isfinite`), and bounded finite dummy forward logits (`|logit| < 100.0`).
   3. On **any** failure (corrupted file, SHA-256 mismatch, wrong head shape, non-finite/exploding weights), safely catches the error, records `checkpoint_load_error`, and rolls back to `RESEARCH_UNVERIFIED`.
   4. Strictly distinguishes three runtime states:
-     - `RESEARCH_UNVERIFIED` (default / rollback)
+     - `RESEARCH_UNVERIFIED` (all MRI requests, empty `MODEL_WEIGHTS_PATH`, or rollback)
      - `CUSTOM_CHECKPOINT` (validated uncalibrated weights)
      - `CALIBRATED_CHECKPOINT` (validated weights + validated post-hoc calibration state, with `ece_score`, `brier_score`, `nll_score`, `reliability_bins`, `checkpoint_sha256`, and `checkpoint_data_provenance`).
+  5. Serves the bundled checkpoint for CXR only. MRI requests use the untrained research pipeline, because CXR outputs are meaningless on MRI.
+  6. Flags unfamiliar images (`OUT_OF_DISTRIBUTION`, always `HIGH_UNCERTAINTY`) when the cosine distance of their DenseNet features to `ood_reference.npz` exceeds the stored threshold. Without this the checkpoint reports about 100% confidence on random noise. The check catches clearly different images; it does **not** make the model valid for real radiographs, and mild changes such as an upside-down or color-inverted image can pass.
 
 ### Reproducing Checkpoints Locally
 ```bash
 python ai-service-python/imaging_pipeline/train_densenet.py --synthetic-benchmark
 python ai-service-python/imaging_pipeline/calibrate_densenet.py
+cd ai-service-python && python -m imaging_pipeline.fit_ood_reference  # rebuild after every new checkpoint
 ```

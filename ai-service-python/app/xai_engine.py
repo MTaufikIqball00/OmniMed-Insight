@@ -102,6 +102,17 @@ def jet_colormap_rgba(norm_heatmap: np.ndarray) -> np.ndarray:
     return np.round(rgba).astype(np.uint8)
 
 
+OOD_REFERENCE_FILENAME = "ood_reference.npz"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def ood_distance(features: np.ndarray, reference: np.ndarray, k: int = 3) -> float:
+    """Mean cosine distance to the k most similar training-like images (0 = identical)."""
+    ref = reference.astype(np.float64)
+    sims = ref @ features / (np.linalg.norm(ref, axis=1) * np.linalg.norm(features) + 1e-12)
+    return float(1.0 - np.sort(sims)[-k:].mean())
+
+
 class MedicalDenseNetXaiEngine:
     """
     Executes a genuine PyTorch DenseNet-121 convolutional network and computes
@@ -109,7 +120,7 @@ class MedicalDenseNetXaiEngine:
     on `features.denseblock4`.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, use_checkpoint: bool = True) -> None:
         pref = os.environ.get("AI_DEVICE_PREFERENCE", "auto").lower()
         if pref == "cpu":
             self.device = torch.device("cpu")
@@ -141,7 +152,12 @@ class MedicalDenseNetXaiEngine:
         self.checkpoint_load_error: Optional[str] = None
         self.model_version = "omnimed-densenet121-xai-v1.1-calibrated"
 
-        weights_path = os.environ.get("MODEL_WEIGHTS_PATH", "").strip()
+        self.checkpoint_modality: Optional[str] = None
+        self.ood_reference: Optional[np.ndarray] = None
+        self.ood_threshold: float = 0.0
+        self._fallback_engine: Optional["MedicalDenseNetXaiEngine"] = None
+
+        weights_path = os.environ.get("MODEL_WEIGHTS_PATH", "").strip() if use_checkpoint else ""
         if weights_path:
             try:
                 self._load_and_validate_checkpoint(weights_path)
@@ -161,6 +177,8 @@ class MedicalDenseNetXaiEngine:
         self.nll_score = None
         self.checkpoint_sha256 = None
         self.checkpoint_data_provenance = "UNINITIALIZED_RESEARCH_BACKBONE"
+        self.checkpoint_modality = None
+        self.ood_reference = None
         self.reliability_bins = []
         self.calibrator = None
         self.checkpoint_load_error = error_msg
@@ -190,6 +208,9 @@ class MedicalDenseNetXaiEngine:
 
     def _load_and_validate_checkpoint(self, weights_path: str) -> None:
         ckpt_path = Path(weights_path)
+        if not ckpt_path.is_absolute() and not ckpt_path.is_file():
+            # .env paths are written relative to the repository root.
+            ckpt_path = REPO_ROOT / ckpt_path
         if not ckpt_path.is_file():
             raise FileNotFoundError(f"MODEL_WEIGHTS_PATH file not found: {weights_path}")
 
@@ -202,6 +223,7 @@ class MedicalDenseNetXaiEngine:
 
         payload = torch.load(ckpt_path, map_location=self.device)
         cal_meta: Optional[Dict[str, Any]] = None
+        ckpt_modality = "CXR"
 
         if isinstance(payload, dict) and "state_dict" in payload:
             if payload.get("architecture") != "densenet121":
@@ -310,10 +332,29 @@ class MedicalDenseNetXaiEngine:
             self.nll_score = None
             self.reliability_bins = []
 
+        self.checkpoint_modality = ckpt_modality
+        self._load_ood_reference(ckpt_path.parent / OOD_REFERENCE_FILENAME, actual_sha256)
         self.checkpoint_sha256 = actual_sha256
         self.checkpoint_data_provenance = data_prov
         self.model_version = model_ver
         self.checkpoint_load_error = None
+
+    def _load_ood_reference(self, path: Path, checkpoint_sha256: str) -> None:
+        """Loads the unfamiliar-image reference only if it was built for this checkpoint."""
+        self.ood_reference = None
+        if not path.is_file():
+            return
+        with np.load(path) as data:
+            if str(data["checkpoint_sha256"]) != checkpoint_sha256:
+                return
+            self.ood_reference = data["features"]
+            self.ood_threshold = float(data["threshold"])
+
+    def pooled_features(self, activation: torch.Tensor) -> np.ndarray:
+        """Penultimate DenseNet features from a denseblock4 activation [1, C, 7, 7]."""
+        with torch.no_grad():
+            pooled = F.relu(self.model.features.norm5(activation)).mean(dim=(2, 3))[0]
+        return np.array(pooled.cpu().tolist(), dtype=np.float64)
 
     def _initialize_structured_spatial_filters(self) -> None:
         """
@@ -442,6 +483,12 @@ class MedicalDenseNetXaiEngine:
         return calibrated, anomaly_map, basal_anom, float(top2_anomaly.item())
 
     def analyze(self, req: AnalyzeImageRequest) -> AnalyzeImageResponse:
+        if self.checkpoint_modality is not None and req.modality != self.checkpoint_modality:
+            # Checkpoint outputs are meaningless for another modality (e.g. MRI on a CXR model).
+            if self._fallback_engine is None:
+                self._fallback_engine = MedicalDenseNetXaiEngine(use_checkpoint=False)
+            return self._fallback_engine.analyze(req)
+
         t0 = time.perf_counter()
         norm_gray, img_meta = load_and_validate_medical_image(req.image_path, req.modality)
 
@@ -611,7 +658,18 @@ class MedicalDenseNetXaiEngine:
         entropy = max(0.0, round(entropy, 4)) + 0.0
         top_prob = float(probs_np[pred_idx])
 
-        if top_prob < 0.45 or entropy > 1.72:
+        ood_score = (
+            ood_distance(self.pooled_features(activations[0].detach()), self.ood_reference)
+            if self.ood_reference is not None
+            else 0.0
+        )
+        if self.ood_reference is not None and ood_score > self.ood_threshold:
+            uncertainty_level = "HIGH_UNCERTAINTY"
+            uncertainty_reason = (
+                f"OUT_OF_DISTRIBUTION: image differs from the training data (distance {ood_score:.3f} > "
+                f"{self.ood_threshold:.3f}). The class score is not reliable, however high it is."
+            )
+        elif top_prob < 0.45 or entropy > 1.72:
             uncertainty_level = "HIGH_UNCERTAINTY"
             uncertainty_reason = (
                 f"High predictive entropy ({entropy:.2f}/2.00 bits) and low top-class margin ({top_prob * 100:.1f}%). "

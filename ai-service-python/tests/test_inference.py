@@ -383,3 +383,46 @@ def test_corrupted_or_mismatched_checkpoint_rolls_back_safely(
     res = eng_sha.analyze(_build_analyze_req(cxr_path, ov_path, "job-fallback-01"))
     assert res.calibration_status == "RESEARCH_UNVERIFIED"
     assert res.predicted_class_code == "CXR_PARENCHYMAL_OPACITY"
+
+
+def test_bundled_checkpoint_serves_only_familiar_cxr_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import numpy as np
+    from app.xai_engine import MedicalDenseNetXaiEngine
+
+    # Same repository-relative path as .env.example; must not depend on the working directory.
+    root = Path(__file__).resolve().parents[2]
+    lines = (root / ".env.example").read_text(encoding="utf-8").splitlines()
+    configured = next(ln for ln in lines if ln.startswith("MODEL_WEIGHTS_PATH=")).split("=", 1)[1]
+    monkeypatch.setenv("MODEL_WEIGHTS_PATH", configured)
+    monkeypatch.delenv("MODEL_WEIGHTS_EXPECTED_SHA256", raising=False)
+    monkeypatch.chdir(tmp_path)
+    eng = MedicalDenseNetXaiEngine()
+    assert eng.calibration_status == "CALIBRATED_CHECKPOINT", eng.checkpoint_load_error
+    assert eng.ood_reference is not None
+
+    # The bundled sample scan is familiar and read correctly.
+    sample = root / "backend-rust" / "assets" / "sample_cxr.png"
+    res = eng.analyze(_build_analyze_req(sample, tmp_path / "o1.png", "job-familiar"))
+    assert res.predicted_class_code == "CXR_PARENCHYMAL_OPACITY"
+    assert not res.uncertainty_reason.startswith("OUT_OF_DISTRIBUTION")
+
+    # Random noise gets a near-certain score, so it must be flagged as unfamiliar.
+    noise = tmp_path / "noise.png"
+    rng = np.random.default_rng(0)
+    Image.fromarray(rng.integers(0, 255, (256, 256), dtype=np.uint8)).save(noise)
+    res = eng.analyze(_build_analyze_req(noise, tmp_path / "o2.png", "job-noise"))
+    assert res.uncertainty_level == "HIGH_UNCERTAINTY"
+    assert res.uncertainty_reason.startswith("OUT_OF_DISTRIBUTION")
+
+    # MRI never reaches the CXR checkpoint.
+    mri = tmp_path / "mri.png"
+    generate_synthetic_mri(mri)
+    req = _build_analyze_req(mri, tmp_path / "o3.png", "job-mri").model_copy(
+        update={"modality": "MRI", "body_part": "BRAIN"}
+    )
+    res = eng.analyze(req)
+    assert res.calibration_status == "RESEARCH_UNVERIFIED"
+    assert res.checkpoint_sha256 is None
+    assert res.predicted_class_code.startswith("MRI_")
