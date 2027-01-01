@@ -2,21 +2,20 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity,
   AlertCircle,
   AlertTriangle,
+  BookOpen,
   Brain,
   CheckCircle2,
   ClipboardCheck,
-  Database,
   FileCode2,
   FileText,
-  Lock,
+  Home,
+  Printer,
   LogOut,
   Plus,
   RefreshCw,
   Search,
-  Server,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -31,6 +30,27 @@ import {
 } from "lucide-react";
 import MedicalImageViewer from "@/components/MedicalImageViewer";
 import IcuEarlyWarningWorkspace from "@/components/IcuEarlyWarningWorkspace";
+import CaseSteps from "@/components/CaseSteps";
+import GuideTab from "@/components/GuideTab";
+import {
+  DetailProvider,
+  Technical,
+  Term,
+  useDetailPreference,
+} from "@/components/PlainUi";
+import {
+  caseStatus,
+  findingText,
+  interpretationLabel,
+  labName,
+  modalityLabel,
+  modelTrust,
+  regionLabel,
+  reportStatus,
+  ROLE_LABEL,
+  TONE_BADGE,
+  UNCERTAINTY,
+} from "@/lib/plainLanguage";
 import {
   AnalysisJobRecord,
   apiFetch,
@@ -39,6 +59,8 @@ import {
   AuthenticatedUser,
   ClassScoreItem,
   ClinicalCaseRecord,
+  DataSource,
+  getDataSource,
   MedicalImageRecord,
   ObservationRecord,
   PatientRecord,
@@ -55,6 +77,7 @@ type NavTab =
   | "icu-early-warning"
   | "workspace"
   | "reports"
+  | "guide"
   | "fhir"
   | "admin-users"
   | "audit-status";
@@ -79,6 +102,33 @@ interface SystemStatusData {
     notes: string;
   }>;
 }
+
+const DEMO_ACCOUNTS = [
+  {
+    role: "Dokter",
+    email: "clinician@omnimed-insight.local",
+    pass: "Clinician!2026",
+    desc: "Coba semua langkah: unggah gambar, jalankan AI, tulis laporan",
+  },
+  {
+    role: "Dokter Peninjau",
+    email: "reviewer@omnimed-insight.local",
+    pass: "Reviewer!2026",
+    desc: "Periksa hasil AI, lalu sahkan atau tolak laporan",
+  },
+  {
+    role: "Administrator",
+    email: "admin@omnimed-insight.local",
+    pass: "OmniMed!Admin#2026",
+    desc: "Atur pengguna dan lihat catatan aktivitas",
+  },
+  {
+    role: "Pengamat",
+    email: "readonly@omnimed-insight.local",
+    pass: "Readonly!2026",
+    desc: "Lihat-lihat saja, tidak bisa mengubah apa pun",
+  },
+];
 
 interface TabErrorBoundaryProps {
   tabName: string;
@@ -129,7 +179,7 @@ class TabErrorBoundary extends React.Component<
                 ulang tab.
               </p>
               {this.state.error?.message && (
-                <div className="rounded border border-rose-200 bg-white/90 p-3 font-mono text-xs text-rose-800">
+                <div className="rounded border border-rose-200 bg-white/90 p-3 font-mono text-sm text-rose-800">
                   {this.state.error.message}
                 </div>
               )}
@@ -139,7 +189,7 @@ class TabErrorBoundary extends React.Component<
                   onClick={() =>
                     this.setState({ hasError: false, error: null })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-rose-700 shadow-sm"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-rose-700 shadow-sm"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Coba Muat Ulang Modul
@@ -160,10 +210,10 @@ export default function OmniMedApp() {
   const [authChecking, setAuthChecking] = useState<boolean>(true);
 
   // Login State
-  const [loginEmail, setLoginEmail] = useState<string>(
-    "clinician@omnimed-insight.local"
-  );
-  const [loginPassword, setLoginPassword] = useState<string>("Clinician!2026");
+  const [dataSource, setDataSource] = useState<DataSource | null>(null);
+  const [showDetail, setShowDetail] = useDetailPreference();
+  const [loginEmail, setLoginEmail] = useState<string>("");
+  const [loginPassword, setLoginPassword] = useState<string>("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState<boolean>(false);
 
@@ -331,6 +381,12 @@ export default function OmniMedApp() {
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 401) {
         setUser(null);
+      } else {
+        setBannerNotice({
+          type: "error",
+          title: "Data tidak bisa dimuat",
+          message: err instanceof Error ? err.message : "Coba muat ulang halaman.",
+        });
       }
     }
   }, [patientSearch, modalityFilter]);
@@ -385,7 +441,7 @@ export default function OmniMedApp() {
       if (err instanceof ApiRequestError) {
         setBannerNotice({
           type: "error",
-          title: `Case Access Error (${err.errorCode})`,
+          title: "Kasus tidak bisa dibuka",
           message: err.message,
         });
       }
@@ -396,6 +452,7 @@ export default function OmniMedApp() {
 
   // Initial Session Restore & System Status Probe
   useEffect(() => {
+    getDataSource().then(setDataSource);
     loadSystemStatus();
     apiFetch<{
       authenticated: boolean;
@@ -422,8 +479,7 @@ export default function OmniMedApp() {
     }
   }, [user, selectedCaseId, loadDashboardAndLists, loadCaseWorkspace]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const login = async (email: string, password: string) => {
     setLoggingIn(true);
     setLoginError(null);
     try {
@@ -434,8 +490,8 @@ export default function OmniMedApp() {
       }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          email: loginEmail,
-          password: loginPassword,
+          email,
+          password,
         }),
       });
       setAuthTokens(resp.session_token, resp.csrf_token);
@@ -448,7 +504,7 @@ export default function OmniMedApp() {
       setBannerNotice(null);
     } catch (err) {
       setLoginError(
-        err instanceof Error ? err.message : "Authentication failed"
+        err instanceof Error ? err.message : "Gagal masuk. Coba lagi."
       );
     } finally {
       setLoggingIn(false);
@@ -465,6 +521,37 @@ export default function OmniMedApp() {
     setUser(null);
     setPermissions(null);
     setActiveTab("overview");
+  };
+
+  const openCase = (caseId: string) => {
+    setSelectedCaseId(caseId);
+    setActiveTab("workspace");
+  };
+
+  const handleResetDemo = async () => {
+    if (!window.confirm("Hapus semua perubahan di mode demo dan kembali ke data contoh awal?")) return;
+    const { resetDemoData } = await import("@/lib/cloudFallback");
+    resetDemoData();
+    window.location.reload();
+  };
+
+  const updateUser = async (
+    userId: string,
+    changes: { role?: string; is_active?: boolean }
+  ) => {
+    try {
+      await apiFetch(`/api/admin/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      });
+      await loadAdminUsers();
+    } catch (err) {
+      setBannerNotice({
+        type: "error",
+        title: "Pengguna tidak bisa diubah",
+        message: err instanceof Error ? err.message : "Coba lagi.",
+      });
+    }
   };
 
   const handleTestIdorBoundary = async () => {
@@ -505,16 +592,16 @@ export default function OmniMedApp() {
       );
       setBannerNotice({
         type: "success",
-        title: "Medical Image Validated & Stored",
-        message: `Verified ${res.image.mime_type} header (${res.image.width}×${res.image.height}px, SHA-256: ${res.image.sha256_digest.slice(0, 12)}…).`,
+        title: "Gambar tersimpan",
+        message: `${res.image.original_filename} siap dianalisis. Langkah berikutnya: minta AI membaca gambar.`,
       });
       await loadCaseWorkspace(activeCase.id);
       setSelectedImageId(res.image.id);
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "Upload Rejected by Security / Modality Validator",
-        message: err instanceof Error ? err.message : "Upload failed",
+        title: "Gambar ditolak",
+        message: err instanceof Error ? err.message : "Gagal mengunggah. Gunakan file PNG atau JPEG.",
       });
     } finally {
       setUploadingImage(false);
@@ -539,8 +626,8 @@ export default function OmniMedApp() {
       );
       setBannerNotice({
         type: "success",
-        title: "PyTorch DenseNet-121 + Grad-CAM Analysis Completed",
-        message: `Model ${res.job.model_version} executed on ${res.job.execution_device}. Predicted pattern: ${res.job.predicted_class_label} (${((res.job.predicted_probability || 0) * 100).toFixed(1)}%).`,
+        title: "AI selesai membaca gambar",
+        message: `Pola yang paling menonjol: ${findingText(res.job.predicted_class_code, res.job.predicted_class_label).label}. Hasil ini perlu diperiksa dokter.`,
       });
       await loadCaseWorkspace(activeCase.id);
       await loadDashboardAndLists();
@@ -548,8 +635,8 @@ export default function OmniMedApp() {
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "AI Inference Error",
-        message: err instanceof Error ? err.message : "Failed to run analysis",
+        title: "AI gagal membaca gambar",
+        message: err instanceof Error ? err.message : "Coba lagi.",
       });
     } finally {
       setRunningAnalysis(false);
@@ -573,14 +660,14 @@ export default function OmniMedApp() {
       });
       setBannerNotice({
         type: "success",
-        title: "LOINC Observation Recorded",
-        message: `Added ${obsName} (${obsLoinc}) to ${activeCase.case_number}.`,
+        title: "Hasil pemeriksaan ditambahkan",
+        message: `${obsName} masuk ke kasus ${activeCase.case_number}.`,
       });
       await loadCaseWorkspace(activeCase.id);
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "Could Not Add Observation",
+        title: "Hasil pemeriksaan gagal ditambahkan",
         message: err instanceof Error ? err.message : "Failed",
       });
     }
@@ -591,7 +678,7 @@ export default function OmniMedApp() {
     if (!newPatientName.trim() || !newPatientDob.trim() || !newPatientSummary.trim()) {
       setBannerNotice({
         type: "error",
-        title: "Validation Error",
+        title: "Data belum lengkap",
         message: "Nama lengkap, tanggal lahir (YYYY-MM-DD), dan ringkasan klinis wajib diisi.",
       });
       return;
@@ -648,7 +735,7 @@ export default function OmniMedApp() {
     if (!newCaseChiefComplaint.trim()) {
       setBannerNotice({
         type: "error",
-        title: "Validation Error",
+        title: "Data belum lengkap",
         message: "Keluhan utama kasus (chief complaint) wajib diisi.",
       });
       return;
@@ -674,7 +761,7 @@ export default function OmniMedApp() {
       setBannerNotice({
         type: "success",
         title: `Kasus Baru ${res.case.case_number} Dibuka`,
-        message: `Kasus pencitraan ${res.case.modality} (${res.case.body_part}) berhasil dibuka untuk pasien ${targetPatientForCase.full_name}. Beralih ke Workspace untuk mengunggah gambar.`,
+        message: `Kasus pencitraan ${res.case.modality} (${res.case.body_part}) dibuka untuk ${targetPatientForCase.full_name}. Langkah berikutnya: unggah gambar.`,
       });
 
       await loadDashboardAndLists();
@@ -710,10 +797,10 @@ export default function OmniMedApp() {
       );
       setBannerNotice({
         type: "success",
-        title: `Draft Laporan Versi v${res.report.version} Berhasil Dibuat`,
+        title: `Draf laporan versi ${res.report.version} selesai dibuat`,
         message: noteSent
-          ? `Catatan Anda ("${noteSent}") telah berhasil dimasukkan ke Bagian 1 (Sourced Clinical Facts) pada draf versi v${res.report.version}. Silakan verifikasi seluruh draf di bawah.`
-          : `Draf versi v${res.report.version} berhasil digenerate dari observasi klinis dan temuan AI.`,
+          ? "Catatan Anda masuk ke Bagian 1. Periksa seluruh draf sebelum diputuskan."
+          : "Draf disusun dari hasil pemeriksaan dan temuan AI. Periksa dulu sebelum diputuskan.",
       });
       await loadCaseWorkspace(activeCase.id);
       setSelectedReportId(res.report.id);
@@ -728,7 +815,7 @@ export default function OmniMedApp() {
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "Draft Generation Failed",
+        title: "Draf laporan gagal dibuat",
         message: err instanceof Error ? err.message : "Error",
       });
     } finally {
@@ -752,14 +839,14 @@ export default function OmniMedApp() {
       });
       setBannerNotice({
         type: "success",
-        title: "Report Draft Saved",
-        message: "Updated draft sections and recorded edit event in audit log.",
+        title: "Draf laporan tersimpan",
+        message: "Perubahan Anda juga tercatat di catatan aktivitas.",
       });
       await loadCaseWorkspace(activeCase.id);
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "Could Not Update Draft",
+        title: "Draf laporan gagal disimpan",
         message: err instanceof Error ? err.message : "Error",
       });
     } finally {
@@ -780,8 +867,8 @@ export default function OmniMedApp() {
       });
       setBannerNotice({
         type: "success",
-        title: `Report Draft ${decision === "APPROVE" ? "Approved" : "Rejected"}`,
-        message: `Reviewer sign-off recorded with timestamp and provenance.`,
+        title: decision === "APPROVE" ? "Laporan disahkan" : "Laporan ditolak",
+        message: "Keputusan dan catatan Anda sudah tersimpan.",
       });
       setReviewerNote("");
       await loadCaseWorkspace(activeCase.id);
@@ -789,7 +876,7 @@ export default function OmniMedApp() {
     } catch (err) {
       setBannerNotice({
         type: "error",
-        title: "Review Sign-Off Rejected",
+        title: "Keputusan gagal disimpan",
         message: err instanceof Error ? err.message : "Error",
       });
     } finally {
@@ -823,14 +910,14 @@ export default function OmniMedApp() {
         if (doExport) {
           setBannerNotice({
             type: "success",
-            title: "FHIR R4 Bundle Validated & Recorded",
+            title: "Data FHIR siap dipakai",
             message: `Status: ${data.external_server_status}`,
           });
         }
       } catch (err) {
         setBannerNotice({
           type: "error",
-          title: "FHIR Bundle Error",
+          title: "Data FHIR gagal dibuat",
           message: err instanceof Error ? err.message : "Failed",
         });
       } finally {
@@ -859,7 +946,7 @@ export default function OmniMedApp() {
       if (err instanceof ApiRequestError) {
         setBannerNotice({
           type: "error",
-          title: `Admin Access Denied (${err.errorCode})`,
+          title: "Daftar pengguna tidak bisa dibuka",
           message: err.message,
         });
       }
@@ -876,7 +963,7 @@ export default function OmniMedApp() {
       if (err instanceof ApiRequestError) {
         setBannerNotice({
           type: "error",
-          title: `Audit Log Access Denied (${err.errorCode})`,
+          title: "Catatan aktivitas tidak bisa dibuka",
           message: err.message,
         });
       }
@@ -904,6 +991,13 @@ export default function OmniMedApp() {
     loadAuditTrail,
     loadSystemStatus,
   ]);
+
+  // Di layar sempit menu bisa digeser; pastikan menu yang aktif selalu terlihat.
+  useEffect(() => {
+    document
+      .querySelector('nav [aria-current="page"]')
+      ?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [activeTab]);
 
   const selectedImage = useMemo(
     () => caseImages.find((i) => i.id === selectedImageId) || caseImages[0] || null,
@@ -998,7 +1092,7 @@ export default function OmniMedApp() {
         <div className="flex items-center gap-3">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
           <span className="text-sm font-medium">
-            Initializing OmniMed Insight (XAI) Security Boundary...
+            Menyiapkan OmniMed Insight…
           </span>
         </div>
       </div>
@@ -1006,201 +1100,147 @@ export default function OmniMedApp() {
   }
 
   // =========================================================================
-  // VIEW 1: SECURE LOGIN & ROLE PROVISIONING SCREEN
+  // VIEW 1: HALAMAN MASUK
   // =========================================================================
+  const demoBanner = dataSource === "demo" && (
+    <div role="status" className="border-b border-amber-300 bg-amber-100 px-4 py-2.5 text-sm text-amber-950">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <p>
+          <strong>Mode demo:</strong> server tidak ditemukan, jadi semua hasil AI di sini adalah{" "}
+          <strong>simulasi</strong>, bukan hasil AI asli.
+        </p>
+        <div className="flex gap-4">
+          <button type="button" onClick={() => window.location.reload()} className="font-semibold underline">
+            Hubungkan lagi
+          </button>
+          <button type="button" onClick={handleResetDemo} className="font-semibold underline">
+            Ulangi data demo
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   if (!user) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between">
-        {/* Top Clinical Safety Disclosure Bar */}
-        <div className="border-b border-amber-500/30 bg-amber-950/60 px-6 py-2.5 text-xs text-amber-200">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-              <span>
-                <strong>CLINICAL DECISION-SUPPORT SYSTEM:</strong> Research-calibrated XAI &amp; report drafting for qualified healthcare professionals. Never use as an autonomous diagnostic replacement.
+      <div className="min-h-screen bg-white text-slate-900">
+        {demoBanner}
+        <main className="mx-auto grid w-full max-w-6xl gap-12 px-6 py-12 lg:grid-cols-2 lg:py-20">
+          <div>
+            <div className="flex items-center gap-2.5 text-lg font-bold">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-700 text-white">
+                <Stethoscope aria-hidden className="h-5 w-5" />
               </span>
+              OmniMed Insight
             </div>
-            <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] text-amber-300">
-              SYNTHETIC DATA MODE
-            </span>
-          </div>
-        </div>
-
-        <div className="mx-auto my-auto grid w-full max-w-6xl grid-cols-1 gap-8 px-6 py-12 lg:grid-cols-12">
-          {/* Left Branding & Architecture Overview */}
-          <div className="space-y-6 lg:col-span-7">
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3.5 py-1.5 text-xs font-semibold text-sky-300">
-              <Stethoscope className="h-4 w-4" />
-              OmniMed Insight (XAI) • Multimodal Medical AI Platform
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
-              Explainable Medical Imaging, Evidence-Grounded Reporting &amp; FHIR R4 Interoperability
+            <h1 className="mt-8 text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+              Lihat apa yang diperhatikan AI pada gambar medis
             </h1>
-            <p className="text-sm leading-relaxed text-slate-300">
-              Protected by a Rust (Axum + SQLx) security boundary on port{" "}
-              <code className="text-sky-300">8100</code> and an isolated PyTorch DenseNet-121 + Grad-CAM inference microservice on port{" "}
-              <code className="text-sky-300">8200</code>.
+            <p className="mt-4 max-w-lg text-lg leading-relaxed text-slate-700">
+              AI membantu membaca rontgen dan memantau pasien ICU, lalu menunjukkan
+              alasannya. Keputusan tetap di tangan dokter.
+            </p>
+            <ul className="mt-8 max-w-lg space-y-4 text-base text-slate-700">
+              <li className="flex gap-3">
+                <Brain aria-hidden className="mt-1 h-5 w-5 shrink-0 text-sky-700" />
+                <span><strong className="text-slate-900">Gambar medis.</strong> AI mewarnai bagian foto yang paling ia perhatikan.</span>
+              </li>
+              <li className="flex gap-3">
+                <Zap aria-hidden className="mt-1 h-5 w-5 shrink-0 text-sky-700" />
+                <span><strong className="text-slate-900">Pantauan ICU.</strong> Perkiraan risiko sepsis 6–12 jam ke depan beserta alasannya.</span>
+              </li>
+              <li className="flex gap-3">
+                <FileText aria-hidden className="mt-1 h-5 w-5 shrink-0 text-sky-700" />
+                <span><strong className="text-slate-900">Laporan.</strong> Draf disusun otomatis, lalu disahkan atau ditolak dokter.</span>
+              </li>
+            </ul>
+            <p className="mt-8 flex max-w-lg gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
+              <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+              <span>
+                <strong>Bukan alat diagnosis.</strong> Ini proyek belajar dan riset dengan data
+                pasien buatan. Jika Anda sakit, temui tenaga kesehatan.
+              </span>
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-xl font-bold">Coba sekarang</h2>
+            <p className="mt-1 text-base text-slate-700">Pilih peran. Anda langsung masuk tanpa mendaftar.</p>
+
+            {loginError && (
+              <div role="alert" className="mt-4 flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">
+                <AlertCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <div className="mt-4 divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-300">
+              {DEMO_ACCOUNTS.map((acct, i) => (
+                <button
+                  key={acct.email}
+                  type="button"
+                  disabled={loggingIn}
+                  onClick={() => login(acct.email, acct.pass)}
+                  className={`flex w-full items-center justify-between gap-4 p-4 text-left disabled:opacity-60 ${
+                    i === 0 ? "bg-sky-700 text-white hover:bg-sky-800" : "bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <span>
+                    <span className="block text-base font-semibold">Masuk sebagai {acct.role}</span>
+                    <span className={`block text-sm ${i === 0 ? "text-sky-50" : "text-slate-600"}`}>{acct.desc}</span>
+                  </span>
+                  <span aria-hidden>→</span>
+                </button>
+              ))}
+            </div>
+            <p aria-live="polite" className="mt-2 min-h-5 text-sm text-slate-600">
+              {loggingIn ? "Sedang masuk…" : ""}
             </p>
 
-            {/* Quick-Fill Synthetic Role Accounts for Evaluation */}
-            <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Provisioned Local RBAC Demonstration Accounts (Click to Fill)
-                </h2>
-                <span className="text-[11px] text-sky-400">
-                  Argon2id + HttpOnly Session + CSRF
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {[
-                  {
-                    role: "Clinician",
-                    email: "clinician@omnimed-insight.local",
-                    pass: "Clinician!2026",
-                    desc: "Upload scans, run Grad-CAM, draft & edit reports",
-                  },
-                  {
-                    role: "Reviewer",
-                    email: "reviewer@omnimed-insight.local",
-                    pass: "Reviewer!2026",
-                    desc: "Inspect XAI, approve/reject drafts, view audit trail",
-                  },
-                  {
-                    role: "Administrator",
-                    email: "admin@omnimed-insight.local",
-                    pass: "OmniMed!Admin#2026",
-                    desc: "Manage users, roles, system status & full audit logs",
-                  },
-                  {
-                    role: "Read-Only",
-                    email: "readonly@omnimed-insight.local",
-                    pass: "Readonly!2026",
-                    desc: "View assigned cases & XAI only; write actions blocked",
-                  },
-                ].map((acct) => (
-                  <button
-                    key={acct.email}
-                    type="button"
-                    onClick={() => {
-                      setLoginEmail(acct.email);
-                      setLoginPassword(acct.pass);
-                    }}
-                    className="flex flex-col items-start rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-left transition hover:border-sky-500/60 hover:bg-slate-900"
-                  >
-                    <div className="flex w-full items-center justify-between">
-                      <span className="text-xs font-bold text-white">
-                        {acct.role}
-                      </span>
-                      <span className="font-mono text-[11px] text-sky-400">
-                        {acct.email}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-slate-400">{acct.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Right Login Card */}
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
-              <div className="flex items-center gap-3 border-b border-slate-800 pb-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-600 text-white">
-                  <Lock className="h-5 w-5" />
-                </div>
+            <details className="mt-2 rounded-xl border border-slate-200 p-4">
+              <summary className="cursor-pointer text-sm font-semibold">Punya akun sendiri?</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  login(loginEmail, loginPassword);
+                }}
+                className="mt-4 space-y-4"
+              >
                 <div>
-                  <h2 className="text-base font-bold text-white">
-                    Authorized Clinician Sign-In
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Server-verified RBAC &amp; patient assignment boundary
-                  </p>
-                </div>
-              </div>
-
-              {loginError && (
-                <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-200">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                  <span>{loginError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleLogin} className="mt-5 space-y-4">
-                <div>
-                  <label
-                    htmlFor="login-email"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Institutional Email Address
-                  </label>
+                  <label htmlFor="login-email" className="block text-sm font-medium">Email</label>
                   <input
                     id="login-email"
                     type="email"
+                    autoComplete="username"
                     required
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
                   />
                 </div>
-
                 <div>
-                  <label
-                    htmlFor="login-password"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Password
-                  </label>
+                  <label htmlFor="login-password" className="block text-sm font-medium">Kata sandi</label>
                   <input
                     id="login-password"
                     type="password"
+                    autoComplete="current-password"
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
                   />
                 </div>
-
                 <button
                   type="submit"
                   disabled={loggingIn}
-                  className="w-full rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-sky-500 disabled:opacity-50"
+                  className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
                 >
-                  {loggingIn
-                    ? "Verifying Argon2id Credentials..."
-                    : "Sign In to Clinical Workspace"}
+                  Masuk
                 </button>
               </form>
-
-              {/* Live Service Connectivity Footer */}
-              <div className="mt-6 border-t border-slate-800 pt-4 text-xs text-slate-400 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span>Rust Security API (:8100)</span>
-                  <span className="font-mono text-emerald-400">
-                    {systemStatus ? "ONLINE" : "PROBING..."}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Python Medical XAI Service (:8200)</span>
-                  <span
-                    className={`font-mono ${
-                      systemStatus?.python_ai_service.status === "ONLINE"
-                        ? "text-emerald-400"
-                        : "text-amber-400"
-                    }`}
-                  >
-                    {systemStatus?.python_ai_service.status || "PROBING..."}
-                  </span>
-                </div>
-              </div>
-            </div>
+            </details>
           </div>
-        </div>
-
-        <footer className="border-t border-slate-900 px-6 py-4 text-center text-xs text-slate-500">
-          OmniMed Insight (XAI) • Ports: Frontend 3100 | Rust API 8100 | Python AI 8200 | Optional FHIR 8300 | PostgreSQL 5433
-        </footer>
+        </main>
       </div>
     );
   }
@@ -1208,130 +1248,126 @@ export default function OmniMedApp() {
   // =========================================================================
   // AUTHENTICATED APPLICATION SHELL
   // =========================================================================
+  const navTabs: Array<{ id: NavTab; label: string; icon: typeof Home; show: boolean }> = [
+    { id: "overview", label: "Beranda", icon: Home, show: true },
+    { id: "patients", label: "Pasien", icon: Users, show: true },
+    { id: "workspace", label: "Gambar Medis", icon: Brain, show: true },
+    { id: "reports", label: "Laporan", icon: FileText, show: true },
+    { id: "icu-early-warning", label: "Pantauan ICU", icon: Zap, show: true },
+    { id: "guide", label: "Panduan", icon: BookOpen, show: true },
+    { id: "admin-users", label: "Pengguna", icon: UserCheck, show: Boolean(permissions?.can_manage_users) },
+    {
+      id: "audit-status",
+      label: "Aktivitas & Sistem",
+      icon: Shield,
+      show: showDetail || Boolean(permissions?.can_view_audit_logs),
+    },
+    { id: "fhir", label: "Data FHIR", icon: FileCode2, show: showDetail },
+  ];
+
+  const changeDetail = (next: boolean) => {
+    setShowDetail(next);
+    // Tab khusus tampilan Detail tidak boleh tetap terbuka tanpa menunya.
+    if (!next && (activeTab === "fhir" || (activeTab === "audit-status" && !permissions?.can_view_audit_logs))) {
+      setActiveTab("overview");
+    }
+  };
+
+  const latestReport = caseReports[0] ?? null;
+  const caseSteps = (
+    <CaseSteps
+      hasImage={caseImages.length > 0}
+      hasAnalysis={caseJobs.some((j) => j.status === "COMPLETED")}
+      hasReport={caseReports.length > 0}
+      isReviewed={Boolean(latestReport && latestReport.status !== "DRAFT_PENDING_REVIEW")}
+      onGo={setActiveTab}
+    />
+  );
+
   return (
+    <DetailProvider value={showDetail}>
     <div className="min-h-screen flex flex-col bg-slate-50">
-      {/* Persistent Clinical Safety & Synthetic Data Banner */}
-      <div className="bg-slate-900 text-slate-200 border-b border-slate-800 px-4 py-2 text-xs">
+      <div className="print:hidden">
+      {demoBanner}
+      <div className="bg-slate-900 px-4 py-2 text-sm text-slate-100">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300 border border-amber-500/30">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              DECISION SUPPORT ONLY
-            </span>
-            <span className="text-slate-300">
-              All patient records are <strong>[SYNTHETIC]</strong>. Model outputs &amp; Grad-CAM maps are{" "}
-              <strong>RESEARCH_UNVERIFIED</strong> and require clinician sign-off.
-            </span>
-          </div>
-          <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400">
-            <span>API :8100</span>
-            <span>•</span>
-            <span>
-              AI :8200 ({systemStatus?.python_ai_service.status || "READY"})
-            </span>
-          </div>
+          <p>
+            <strong className="text-amber-300">Alat bantu, bukan diagnosis.</strong>{" "}
+            Semua pasien adalah data buatan, dan hasil AI harus diperiksa dokter.
+            <Technical>
+              {" "}<span className="font-mono">DECISION SUPPORT ONLY • RESEARCH_UNVERIFIED • AI: {systemStatus?.python_ai_service.status || "…"}</span>
+            </Technical>
+          </p>
         </div>
+      </div>
       </div>
 
       {/* Top Navigation Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-700 text-white shadow-sm">
-              <Stethoscope className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-slate-900">
-                  OmniMed Insight
-                </span>
-                <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200">
-                  XAI + FHIR R4
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Multimodal Clinical Decision-Support Workspace
-              </p>
-            </div>
+      <header className="z-20 md:sticky md:top-0 border-b border-slate-200 bg-white print:hidden">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-700 text-white">
+              <Stethoscope aria-hidden className="h-5 w-5" />
+            </span>
+            <span className="text-base font-bold tracking-tight text-slate-900">OmniMed Insight</span>
           </div>
 
-          {/* Primary Navigation Tabs */}
-          <nav
-            aria-label="Primary Workspace Navigation"
-            className="flex flex-wrap items-center gap-1"
-          >
-            {[
-              { id: "overview", label: "Overview", icon: Activity },
-              { id: "patients", label: "Patients & Cases", icon: Users },
-              {
-                id: "icu-early-warning",
-                label: "ICU Early Warning",
-                icon: Zap,
-              },
-              {
-                id: "workspace",
-                label: "Image & XAI Workspace",
-                icon: Brain,
-              },
-              {
-                id: "reports",
-                label: "Report Drafting & Review",
-                icon: FileText,
-              },
-              { id: "fhir", label: "FHIR R4 Bundle", icon: FileCode2 },
-              {
-                id: "admin-users",
-                label: "Users & RBAC",
-                icon: UserCheck,
-              },
-              {
-                id: "audit-status",
-                label: "Audit & System Status",
-                icon: Shield,
-              },
-            ].map((tab) => {
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="Pilihan tampilan" className="flex rounded-lg border border-slate-300 p-0.5">
+              {[
+                { detail: false, label: "Sederhana", title: "Bahasa sehari-hari, tanpa angka teknis" },
+                { detail: true, label: "Detail", title: "Tampilkan istilah dan angka teknis" },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  title={o.title}
+                  aria-pressed={showDetail === o.detail}
+                  onClick={() => changeDetail(o.detail)}
+                  className={`rounded-md px-3 py-1 text-sm font-semibold ${
+                    showDetail === o.detail ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <div className="text-right">
+              <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
+              <p className="text-xs text-slate-600">{ROLE_LABEL[user.role]}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <LogOut aria-hidden className="h-3.5 w-3.5" />
+              Keluar
+            </button>
+          </div>
+
+          <nav aria-label="Menu utama" className="-mx-4 flex w-[calc(100%+2rem)] gap-1 overflow-x-auto px-4">
+            {navTabs.filter((t) => t.show).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id as NavTab)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold focus-visible:ring-inset ${
                     isActive
-                      ? "bg-sky-700 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      ? "border-sky-700 text-sky-800"
+                      : "border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon aria-hidden className="h-4 w-4" />
                   {tab.label}
                 </button>
               );
             })}
           </nav>
-
-          {/* Active User & Role Indicator */}
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="flex items-center justify-end gap-1.5">
-                <span className="text-xs font-semibold text-slate-900">
-                  {user.full_name}
-                </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-800 border border-slate-300">
-                  {user.role}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500">{user.specialty}</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
-            </button>
-          </div>
         </div>
       </header>
 
@@ -1341,7 +1377,7 @@ export default function OmniMedApp() {
         {bannerNotice && (
           <div
             role="alert"
-            className={`flex items-start justify-between gap-4 rounded-xl border p-4 text-xs shadow-sm ${
+            className={`flex items-start justify-between gap-4 rounded-xl border p-4 text-sm shadow-sm ${
               bannerNotice.type === "success"
                 ? "border-emerald-300 bg-emerald-50 text-emerald-950"
                 : bannerNotice.type === "warning"
@@ -1365,176 +1401,141 @@ export default function OmniMedApp() {
             <button
               type="button"
               onClick={() => setBannerNotice(null)}
-              className="text-xs font-semibold underline"
+              className="text-sm font-semibold underline"
             >
-              Dismiss
+              Tutup
             </button>
           </div>
         )}
 
         {/* =============================================================== */}
-        {/* TAB 1: OVERVIEW DASHBOARD (VERIFIED OPERATIONAL METRICS ONLY)   */}
+        {/* TAB 1: BERANDA                                                  */}
         {/* =============================================================== */}
         {activeTab === "overview" && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">
-                  Clinical Operations &amp; XAI Governance Overview
-                </h1>
-                <p className="text-xs text-slate-600">
-                  Live metrics retrieved from the Rust SQLx backend on port 8100. No simulated counters.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  loadDashboardAndLists();
-                  loadSystemStatus();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Refresh Verified State
-              </button>
-            </div>
-
-            {/* Verified Metric Cards */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              {[
-                {
-                  label: "Authorized Synthetic Patients",
-                  value: dashboardMetrics?.authorized_patients_count ?? 0,
-                  sub: "Scoped by RBAC assignment",
-                },
-                {
-                  label: "Active Clinical Cases",
-                  value: dashboardMetrics?.authorized_cases_count ?? 0,
-                  sub: "CXR & Brain MRI workflows",
-                },
-                {
-                  label: "Completed Grad-CAM Jobs",
-                  value: dashboardMetrics?.completed_xai_analyses ?? 0,
-                  sub: "PyTorch DenseNet-121",
-                },
-                {
-                  label: "Pending Report Drafts",
-                  value: dashboardMetrics?.pending_report_drafts ?? 0,
-                  sub: "Awaiting clinician review",
-                },
-                {
-                  label: "Clinician-Approved Reports",
-                  value: dashboardMetrics?.approved_reports ?? 0,
-                  sub: "Signed off with provenance",
-                },
-              ].map((m) => (
-                <div
-                  key={m.label}
-                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-                >
-                  <p className="text-xs font-medium text-slate-500">{m.label}</p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">
-                    {m.value}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">{m.sub}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Recent Authorized Clinical Cases & Quick Launch */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Authorized Clinical Cases
-                  </h2>
+          <div className="space-y-8">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Mau mengerjakan apa?</h1>
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                {[
+                  { tab: "patients" as NavTab, icon: Brain, title: "Membaca gambar medis", text: "Pilih pasien, lalu minta AI membaca rontgen atau MRI." },
+                  { tab: "icu-early-warning" as NavTab, icon: Zap, title: "Memantau pasien ICU", text: "Lihat tanda vital dan perkiraan risiko sepsis." },
+                  { tab: "guide" as NavTab, icon: BookOpen, title: "Belajar dulu", text: "Cara memakai aplikasi dan arti istilah medis." },
+                ].map((a) => (
                   <button
+                    key={a.title}
                     type="button"
-                    onClick={() => setActiveTab("patients")}
-                    className="text-xs font-semibold text-sky-700 hover:underline"
+                    onClick={() => setActiveTab(a.tab)}
+                    className="flex items-start gap-3 rounded-xl border border-slate-300 bg-white p-4 text-left hover:border-sky-600 hover:bg-sky-50"
                   >
-                    View Full Registry →
+                    <a.icon aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-sky-700" />
+                    <span>
+                      <span className="block text-base font-semibold text-slate-900">{a.title}</span>
+                      <span className="mt-0.5 block text-sm text-slate-700">{a.text}</span>
+                    </span>
                   </button>
-                </div>
-
-                <div className="divide-y divide-slate-200">
-                  {cases.map((c) => (
-                    <div
-                      key={c.id}
-                      className="flex flex-wrap items-center justify-between gap-3 py-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-slate-900">
-                            {c.case_number}
-                          </span>
-                          <span className="rounded bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
-                            {c.modality} • {c.body_part}
-                          </span>
-                          <span
-                            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                              c.status === "APPROVED"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : c.status === "REJECTED"
-                                ? "bg-rose-100 text-rose-800"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {c.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600">
-                          {c.chief_complaint}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCaseId(c.id);
-                          setActiveTab("workspace");
-                        }}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        Open XAI Workspace
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                ))}
               </div>
+            </div>
 
-              {/* Capability Disclosure Table */}
-              <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-                <h2 className="text-sm font-bold text-slate-900">
-                  Implemented vs. Unverified vs. Disabled Capabilities
-                </h2>
-                <div className="space-y-2.5 text-xs">
-                  {(systemStatus?.capability_matrix || []).map((cap) => (
-                    <div
-                      key={cap.feature}
-                      className="rounded-lg border border-slate-200 bg-slate-50 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
-                          {cap.feature}
-                        </span>
-                        <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                            cap.status.startsWith("IMPLEMENTED")
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-slate-200 text-slate-700"
-                          }`}
+            {activeCase && activePatient && (
+              <section>
+                <h2 className="text-lg font-bold text-slate-900">Lanjutkan kasus terakhir</h2>
+                <p className="mb-3 mt-1 text-sm text-slate-700">
+                  {modalityLabel(activeCase.modality)}, {activePatient.full_name}
+                </p>
+                {caseSteps}
+              </section>
+            )}
+
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-slate-900">Ringkasan</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    loadDashboardAndLists();
+                    loadSystemStatus();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-800 hover:underline"
+                >
+                  <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+                  Perbarui
+                </button>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-5">
+                {[
+                  { label: "Pasien", value: dashboardMetrics?.authorized_patients_count },
+                  { label: "Kasus", value: dashboardMetrics?.authorized_cases_count },
+                  { label: "Gambar dibaca AI", value: dashboardMetrics?.completed_xai_analyses },
+                  { label: "Laporan menunggu dokter", value: dashboardMetrics?.pending_report_drafts },
+                  { label: "Laporan disahkan", value: dashboardMetrics?.approved_reports },
+                ].map((m) => (
+                  <div key={m.label} className="flex flex-col-reverse justify-end">
+                    <dt className="text-sm text-slate-600">{m.label}</dt>
+                    <dd className="text-2xl font-bold text-slate-900">{m.value ?? "–"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section>
+              <h2 className="text-lg font-bold text-slate-900">Daftar kasus</h2>
+              {cases.length === 0 ? (
+                <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-700">
+                  Belum ada kasus. Buka menu Pasien untuk membuat kasus baru.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                  {cases.map((c) => {
+                    const st = caseStatus(c.status);
+                    return (
+                      <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                            {modalityLabel(c.modality)}
+                            <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${TONE_BADGE[st.tone]}`}>
+                              {st.label}
+                            </span>
+                            <span className="font-mono text-xs font-normal text-slate-600">{c.case_number}</span>
+                          </p>
+                          <p className="mt-1 text-sm text-slate-700">{c.chief_complaint}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openCase(c.id)}
+                          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50"
                         >
+                          Buka kasus
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <Technical>
+              <section className="rounded-xl border border-slate-200 bg-white p-5">
+                <h2 className="text-sm font-bold text-slate-900">Status kemampuan sistem</h2>
+                <ul className="mt-3 divide-y divide-slate-200 text-sm">
+                  {(systemStatus?.capability_matrix || []).map((cap) => (
+                    <li key={cap.feature} className="py-3">
+                      <p className="flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-900">
+                        {cap.feature}
+                        <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${TONE_BADGE[cap.status.startsWith("IMPLEMENTED") ? "good" : "neutral"]}`}>
                           {cap.status}
                         </span>
-                      </div>
+                      </p>
                       <p className="mt-1 text-slate-600">{cap.notes}</p>
-                    </div>
+                    </li>
                   ))}
-                </div>
-              </div>
-            </div>
+                </ul>
+              </section>
+            </Technical>
           </div>
         )}
+
+        {activeTab === "guide" && <GuideTab />}
 
         {/* =============================================================== */}
         {/* TAB 2: AUTHORIZED PATIENTS & CASES + IDOR VERIFICATION          */}
@@ -1544,9 +1545,14 @@ export default function OmniMedApp() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Synthetic Patient &amp; Case Registry
+                  Pasien
                 </h1>
-                <p className="text-xs text-slate-600">{patientScopeNote}</p>
+                <p className="text-sm text-slate-600">
+                  Pilih kasus untuk mulai, atau daftarkan pasien baru (data buatan).
+                </p>
+                <Technical>
+                  <p className="text-xs text-slate-500">{patientScopeNote}</p>
+                </Technical>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1554,22 +1560,23 @@ export default function OmniMedApp() {
                   <button
                     type="button"
                     onClick={() => setShowAddPatientModal(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   >
                     <UserPlus className="h-4 w-4" />
-                    Tambah Pasien Baru (+ Add Patient)
+                    Tambah pasien
                   </button>
                 )}
 
-                {/* Live Cross-Patient IDOR Security Verification Button */}
+                <Technical>
                 <button
                   type="button"
                   onClick={handleTestIdorBoundary}
-                  className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-100"
+                  className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-sm font-semibold text-rose-900 hover:bg-rose-100"
                 >
                   <ShieldAlert className="h-4 w-4 text-rose-700" />
                   Test Cross-Patient IDOR Guard (Request Unassigned pat-synth-003)
                 </button>
+                </Technical>
               </div>
             </div>
 
@@ -1578,35 +1585,33 @@ export default function OmniMedApp() {
               <div className="relative flex-1 min-w-[240px]">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
-                  type="text"
+                  type="search"
+                  aria-label="Cari pasien"
                   value={patientSearch}
                   onChange={(e) => setPatientSearch(e.target.value)}
-                  placeholder="Search synthetic patients by name, MRN, or clinical summary..."
-                  className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-xs"
+                  placeholder="Cari nama, nomor rekam medis, atau keluhan"
+                  className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm"
                 />
               </div>
 
               <select
-                aria-label="Filter cases by modality"
+                aria-label="Saring kasus menurut jenis gambar"
                 value={modalityFilter}
                 onChange={(e) => setModalityFilter(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700"
               >
-                <option value="">All Modalities (CXR + MRI)</option>
-                <option value="CXR">Chest Radiograph (CXR)</option>
-                <option value="MRI">Brain MRI (FLAIR)</option>
+                <option value="">Semua jenis gambar</option>
+                <option value="CXR">Rontgen dada</option>
+                <option value="MRI">MRI otak</option>
               </select>
 
-              <button
-                type="button"
-                onClick={loadDashboardAndLists}
-                className="rounded-lg bg-sky-700 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-600"
-              >
-                Apply Filter
-              </button>
             </div>
 
-            {/* Authorized Patients Grid */}
+            {patients.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-700">
+                Tidak ada pasien yang cocok. Ubah kata pencarian atau tambahkan pasien baru.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {patients.map((p) => {
                 const patientCases = cases.filter((c) => c.patient_id === p.id);
@@ -1621,27 +1626,30 @@ export default function OmniMedApp() {
                           <h2 className="text-sm font-bold text-slate-900">
                             {p.full_name}
                           </h2>
-                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                            SYNTHETIC
+                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                            Data buatan
                           </span>
                         </div>
-                        <p className="font-mono text-xs text-slate-500">
-                          MRN: {p.mrn} • DOB: {p.birth_date} • Sex: {p.sex}
+                        <p className="font-mono text-sm text-slate-500">
+                          {p.mrn} • lahir {p.birth_date} •{" "}
+                          {p.sex === "male" ? "laki-laki" : p.sex === "female" ? "perempuan" : "lainnya"}
                         </p>
                       </div>
-                      <span className="font-mono text-[11px] text-slate-400">
-                        {p.fhir_patient_id}
-                      </span>
+                      <Technical>
+                        <span className="font-mono text-xs text-slate-500">
+                          {p.fhir_patient_id}
+                        </span>
+                      </Technical>
                     </div>
 
-                    <p className="text-xs text-slate-700 leading-relaxed">
+                    <p className="text-sm text-slate-700 leading-relaxed">
                       {p.clinical_summary}
                     </p>
 
                     <div className="border-t border-slate-100 pt-3 space-y-2">
                       <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          Associated Imaging Cases ({patientCases.length})
+                        <p className="text-sm font-semibold text-slate-700">
+                          Kasus gambar medis ({patientCases.length})
                         </p>
                         {permissions?.can_upload_and_analyze && (
                           <button
@@ -1654,10 +1662,10 @@ export default function OmniMedApp() {
                               setNewCaseClinicalHistory("");
                               setShowAddCaseModal(true);
                             }}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:underline"
                           >
                             <Plus className="h-3 w-3" />
-                            + Buka Kasus Baru
+                            Buat kasus
                           </button>
                         )}
                       </div>
@@ -1665,25 +1673,25 @@ export default function OmniMedApp() {
                       {patientCases.map((c) => (
                         <div
                           key={c.id}
-                          className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                          className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                         >
                           <div>
-                            <span className="font-mono font-bold text-slate-900">
-                              {c.case_number}
+                            <span className="font-semibold text-slate-900">
+                              {modalityLabel(c.modality)}
                             </span>{" "}
-                            <span className="text-slate-600">
-                              ({c.modality} • {c.status})
+                            <span className={`rounded border px-1.5 py-0.5 text-xs ${TONE_BADGE[caseStatus(c.status).tone]}`}>
+                              {caseStatus(c.status).label}
+                            </span>
+                            <span className="block font-mono text-xs text-slate-600">
+                              {c.case_number}
                             </span>
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedCaseId(c.id);
-                              setActiveTab("workspace");
-                            }}
+                            onClick={() => openCase(c.id)}
                             className="font-semibold text-sky-700 hover:underline"
                           >
-                            Select Case →
+                            Buka →
                           </button>
                         </div>
                       ))}
@@ -1698,6 +1706,7 @@ export default function OmniMedApp() {
               <div
                 role="dialog"
                 aria-modal="true"
+                aria-label="Formulir"
                 className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
               >
                 <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1705,14 +1714,15 @@ export default function OmniMedApp() {
                     <div>
                       <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                         <UserPlus className="h-5 w-5 text-sky-700" />
-                        Tambah Pasien Sintetis Baru
+                        Tambah pasien
                       </h2>
-                      <p className="text-xs text-slate-500">
-                        Pasien akan otomatis terdaftar dengan IDOR Guard &amp; Standar FHIR R4
+                      <p className="text-sm text-slate-500">
+                        Gunakan data buatan, jangan data orang sungguhan.
                       </p>
                     </div>
                     <button
                       type="button"
+                      aria-label="Tutup"
                       onClick={() => setShowAddPatientModal(false)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     >
@@ -1722,7 +1732,7 @@ export default function OmniMedApp() {
 
                   <form onSubmit={handleCreatePatient} className="space-y-4">
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-sm font-semibold text-slate-700">
                         Nama Lengkap Pasien *
                       </label>
                       <input
@@ -1731,42 +1741,42 @@ export default function OmniMedApp() {
                         value={newPatientName}
                         onChange={(e) => setNewPatientName(e.target.value)}
                         placeholder="Contoh: Budi Santoso / Siti Rahmawati"
-                        className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                        className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Tanggal Lahir (YYYY-MM-DD) *
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Tanggal lahir *
                         </label>
                         <input
                           type="date"
                           required
                           value={newPatientDob}
                           onChange={(e) => setNewPatientDob(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
+                        <label className="block text-sm font-semibold text-slate-700">
                           Jenis Kelamin *
                         </label>
                         <select
                           value={newPatientSex}
                           onChange={(e) => setNewPatientSex(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         >
-                          <option value="male">Laki-laki (Male)</option>
-                          <option value="female">Perempuan (Female)</option>
-                          <option value="other">Lainnya (Other)</option>
+                          <option value="male">Laki-laki</option>
+                          <option value="female">Perempuan</option>
+                          <option value="other">Lainnya</option>
                         </select>
                       </div>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Ringkasan Klinis &amp; Riwayat Medis Pasien *
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Keluhan dan riwayat kesehatan *
                       </label>
                       <textarea
                         required
@@ -1774,44 +1784,44 @@ export default function OmniMedApp() {
                         value={newPatientSummary}
                         onChange={(e) => setNewPatientSummary(e.target.value)}
                         placeholder="Contoh: Pasien usia 40 tahun dengan riwayat batuk berdahak 4 hari dan sesak napas saat aktivitas sedang..."
-                        className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                        className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Alergi (Pisahkan koma)
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Alergi (pisahkan dengan koma)
                         </label>
                         <input
                           type="text"
                           value={newPatientAllergies}
                           onChange={(e) => setNewPatientAllergies(e.target.value)}
                           placeholder="Misal: Penicillin, NSAID"
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Kondisi Aktif / Diagnosa Awal
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Penyakit yang sedang diderita
                         </label>
                         <input
                           type="text"
                           value={newPatientConditions}
                           onChange={(e) => setNewPatientConditions(e.target.value)}
                           placeholder="Misal: Hipertensi, Batuk Kronis"
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-[11px] text-amber-900 space-y-1">
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
                       <p className="font-bold flex items-center gap-1.5">
                         <AlertCircle className="h-3.5 w-3.5 text-amber-700" />
-                        Pemberitahuan Rekam Medis Sintetis
+                        Hanya untuk data buatan
                       </p>
                       <p>
-                        Pasien akan otomatis diberi tanda <strong>SYNTHETIC</strong>, mendapatkan nomor MRN unik dan FHIR Patient ID, serta langsung ditugaskan ke akun dokter Anda.
+                        Aplikasi membuatkan nomor rekam medis dan menugaskan pasien ini ke akun Anda.
                       </p>
                     </div>
 
@@ -1819,17 +1829,17 @@ export default function OmniMedApp() {
                       <button
                         type="button"
                         onClick={() => setShowAddPatientModal(false)}
-                        className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Batal
                       </button>
                       <button
                         type="submit"
                         disabled={submittingPatient}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600 disabled:opacity-50"
                       >
                         <UserPlus className="h-4 w-4" />
-                        {submittingPatient ? "Mendaftarkan..." : "Daftarkan Pasien"}
+                        {submittingPatient ? "Menyimpan…" : "Simpan pasien"}
                       </button>
                     </div>
                   </form>
@@ -1842,6 +1852,7 @@ export default function OmniMedApp() {
               <div
                 role="dialog"
                 aria-modal="true"
+                aria-label="Formulir"
                 className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
               >
                 <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1849,14 +1860,15 @@ export default function OmniMedApp() {
                     <div>
                       <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                         <Plus className="h-5 w-5 text-sky-700" />
-                        Buka Kasus Imaging Baru
+                        Buat kasus gambar medis
                       </h2>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-sm text-slate-500">
                         Pasien: <strong>{targetPatientForCase.full_name}</strong> ({targetPatientForCase.mrn})
                       </p>
                     </div>
                     <button
                       type="button"
+                      aria-label="Tutup"
                       onClick={() => setShowAddCaseModal(false)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     >
@@ -1867,8 +1879,8 @@ export default function OmniMedApp() {
                   <form onSubmit={handleCreateCase} className="space-y-4">
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Modalitas Citra Medis *
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Jenis gambar *
                         </label>
                         <select
                           value={newCaseModality}
@@ -1877,79 +1889,79 @@ export default function OmniMedApp() {
                             setNewCaseModality(mod);
                             setNewCaseBodyPart(mod === "CXR" ? "CHEST" : "BRAIN");
                           }}
-                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         >
-                          <option value="CXR">Chest Radiograph (CXR)</option>
-                          <option value="MRI">Brain MRI (FLAIR)</option>
+                          <option value="CXR">Rontgen dada</option>
+                          <option value="MRI">MRI otak</option>
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Bagian Tubuh (Body Part) *
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Bagian tubuh *
                         </label>
                         <input
                           type="text"
                           required
                           value={newCaseBodyPart}
                           onChange={(e) => setNewCaseBodyPart(e.target.value.toUpperCase())}
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs uppercase focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm uppercase focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Prioritas Klinis *
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Seberapa mendesak *
                         </label>
                         <select
                           value={newCasePriority}
                           onChange={(e) => setNewCasePriority(e.target.value)}
-                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         >
-                          <option value="ROUTINE">ROUTINE</option>
-                          <option value="URGENT">URGENT</option>
-                          <option value="STAT">STAT (Darurat)</option>
+                          <option value="ROUTINE">Biasa</option>
+                          <option value="URGENT">Segera</option>
+                          <option value="STAT">Darurat</option>
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Tipe Encounter / Kunjungan
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Jenis kunjungan
                         </label>
                         <input
                           type="text"
                           value={newCaseEncounterType}
                           onChange={(e) => setNewCaseEncounterType(e.target.value)}
                           placeholder="Outpatient Clinical Evaluation"
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Keluhan Utama (Chief Complaint) *
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Keluhan utama *
                       </label>
                       <input
                         type="text"
                         required
                         value={newCaseChiefComplaint}
                         onChange={(e) => setNewCaseChiefComplaint(e.target.value)}
-                        placeholder="Contoh: Batuk produktif 5 hari, demam, evaluasi infiltrat lobus kanan bawah"
-                        className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                        placeholder="Contoh: Batuk produktif 5 hari, demam, nyeri dada kanan"
+                        className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                       />
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Riwayat Klinis Tambahan untuk Kasus Ini
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Keterangan tambahan
                       </label>
                       <textarea
                         rows={2}
                         value={newCaseClinicalHistory}
                         onChange={(e) => setNewCaseClinicalHistory(e.target.value)}
-                        placeholder="Keterangan tambahan untuk interpretasi radiologi..."
-                        className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                        placeholder="Hal lain yang perlu diketahui dokter"
+                        className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                       />
                     </div>
 
@@ -1957,17 +1969,17 @@ export default function OmniMedApp() {
                       <button
                         type="button"
                         onClick={() => setShowAddCaseModal(false)}
-                        className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Batal
                       </button>
                       <button
                         type="submit"
                         disabled={submittingCase}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600 disabled:opacity-50"
                       >
                         <Plus className="h-4 w-4" />
-                        {submittingCase ? "Membuka Kasus..." : "Buka Kasus & Lanjut ke Workspace"}
+                        {submittingCase ? "Membuat kasus…" : "Buat kasus dan unggah gambar"}
                       </button>
                     </div>
                   </form>
@@ -1981,7 +1993,7 @@ export default function OmniMedApp() {
         {/* TAB: ICU EARLY WARNING & SEPSIS DETERIORATION WORKSPACE         */}
         {/* =============================================================== */}
         {activeTab === "icu-early-warning" && (
-          <TabErrorBoundary tabName="ICU Early Warning & Sepsis Prediction">
+          <TabErrorBoundary tabName="Pantauan ICU">
             <IcuEarlyWarningWorkspace
               user={user}
               onShowNotice={(n) => setBannerNotice(n)}
@@ -1994,31 +2006,36 @@ export default function OmniMedApp() {
         {/* =============================================================== */}
         {activeTab === "workspace" && (
           <div className="space-y-6">
-            {/* Case Selector Header */}
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Gambar Medis</h1>
+              <p className="text-sm text-slate-600">
+                AI menandai bagian gambar yang ia perhatikan, lalu dokter yang menilai.
+              </p>
+            </div>
+            {caseSteps}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 <label
                   htmlFor="workspace-case-select"
-                  className="text-xs font-bold uppercase tracking-wider text-slate-500"
+                  className="text-sm font-semibold text-slate-700"
                 >
-                  Active Case:
+                  Kasus:
                 </label>
                 <select
                   id="workspace-case-select"
                   value={selectedCaseId}
                   onChange={(e) => setSelectedCaseId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900"
+                  className="max-w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900"
                 >
                   {cases.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.case_number} — {c.modality} ({c.body_part}) •{" "}
-                      {c.chief_complaint.slice(0, 48)}
+                      {modalityLabel(c.modality)}: {c.chief_complaint.slice(0, 48)}
                     </option>
                   ))}
                 </select>
                 {activePatient && (
-                  <span className="text-xs text-slate-600">
-                    Patient: <strong>{activePatient.full_name}</strong> (
+                  <span className="text-sm text-slate-600">
+                    Pasien: <strong>{activePatient.full_name}</strong> (
                     <code>{activePatient.mrn}</code>)
                   </span>
                 )}
@@ -2027,30 +2044,30 @@ export default function OmniMedApp() {
               {/* Upload Supported Medical Image */}
               <div className="flex items-center gap-2">
                 {permissions?.can_upload_and_analyze ? (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100">
                     <Upload className="h-3.5 w-3.5 text-sky-700" />
                     {uploadingImage
-                      ? "Validating & Hashing..."
-                      : "Upload Scan (PNG/JPEG)"}
+                      ? "Mengunggah…"
+                      : "Unggah gambar (PNG/JPEG)"}
                     <input
                       type="file"
                       accept="image/png,image/jpeg"
                       onChange={handleImageUpload}
                       disabled={uploadingImage}
-                      className="hidden"
+                      className="sr-only"
                     />
                   </label>
                 ) : (
-                  <span className="rounded bg-slate-100 px-2.5 py-1.5 text-xs text-slate-500">
-                    Upload restricted for {user.role} role
+                  <span className="rounded bg-slate-100 px-2.5 py-1.5 text-sm text-slate-500">
+                    {ROLE_LABEL[user.role]} tidak bisa mengunggah gambar
                   </span>
                 )}
               </div>
             </div>
 
             {workspaceLoading ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-                Loading clinical case workspace...
+              <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500">
+                Memuat kasus…
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -2062,8 +2079,8 @@ export default function OmniMedApp() {
                       activeJob={selectedJob}
                     />
                   ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-xs text-slate-500">
-                      No medical image uploaded for this case yet.
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
+                      Belum ada gambar untuk kasus ini. Unggah foto PNG atau JPEG untuk mulai.
                     </div>
                   )}
 
@@ -2072,32 +2089,34 @@ export default function OmniMedApp() {
                     <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">
-                          Clinical Context &amp; Sourced LOINC Observations
+                          Keluhan dan hasil pemeriksaan
                         </h3>
-                        <p className="mt-1 text-xs text-slate-700">
+                        <p className="mt-1 text-sm text-slate-700">
                           {activeCase.clinical_history}
                         </p>
                       </div>
 
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
+                        <table className="w-full text-left text-sm">
                           <thead>
                             <tr className="border-b border-slate-200 text-slate-500">
-                              <th className="py-2 pr-3">LOINC</th>
-                              <th className="py-2 pr-3">Observation</th>
-                              <th className="py-2 pr-3">Value</th>
-                              <th className="py-2 pr-3">Reference</th>
-                              <th className="py-2">Interpretation</th>
+                              <Technical><th className="py-2 pr-3">LOINC</th></Technical>
+                              <th className="py-2 pr-3">Pemeriksaan</th>
+                              <th className="py-2 pr-3">Hasil</th>
+                              <th className="py-2 pr-3">Normal</th>
+                              <th className="py-2">Penilaian</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {caseObservations.map((o) => (
                               <tr key={o.id}>
-                                <td className="py-2 pr-3 font-mono text-slate-600">
-                                  {o.loinc_code}
-                                </td>
+                                <Technical>
+                                  <td className="py-2 pr-3 font-mono text-slate-600">
+                                    {o.loinc_code}
+                                  </td>
+                                </Technical>
                                 <td className="py-2 pr-3 font-medium text-slate-900">
-                                  {o.display_name}
+                                  {labName(o.loinc_code, o.display_name)}
                                 </td>
                                 <td className="py-2 pr-3 font-bold text-slate-900">
                                   {o.value_text} {o.unit}
@@ -2105,8 +2124,10 @@ export default function OmniMedApp() {
                                 <td className="py-2 pr-3 text-slate-500">
                                   {o.reference_range}
                                 </td>
-                                <td className="py-2 font-semibold text-amber-800">
-                                  {o.interpretation}
+                                <td className="py-2">
+                                  <span className={`inline-block rounded border px-2 py-0.5 text-xs font-semibold ${TONE_BADGE[interpretationLabel(o.interpretation).tone]}`}>
+                                    {interpretationLabel(o.interpretation).label}
+                                  </span>
                                 </td>
                               </tr>
                             ))}
@@ -2114,7 +2135,7 @@ export default function OmniMedApp() {
                         </table>
                       </div>
 
-                      {permissions?.can_upload_and_analyze && (
+                      {permissions?.can_upload_and_analyze && showDetail && (
                         <form
                           onSubmit={handleAddObservation}
                           className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-6"
@@ -2123,36 +2144,40 @@ export default function OmniMedApp() {
                             type="text"
                             value={obsLoinc}
                             onChange={(e) => setObsLoinc(e.target.value)}
-                            placeholder="LOINC"
-                            className="rounded border border-slate-300 px-2 py-1.5 text-xs"
+                            placeholder="Kode LOINC"
+                            aria-label="Kode LOINC"
+                            className="rounded border border-slate-300 px-2 py-1.5 text-sm"
                           />
                           <input
                             type="text"
                             value={obsName}
                             onChange={(e) => setObsName(e.target.value)}
-                            placeholder="Parameter"
-                            className="rounded border border-slate-300 px-2 py-1.5 text-xs sm:col-span-2"
+                            placeholder="Nama pemeriksaan"
+                            aria-label="Nama pemeriksaan"
+                            className="rounded border border-slate-300 px-2 py-1.5 text-sm sm:col-span-2"
                           />
                           <input
                             type="text"
                             value={obsVal}
                             onChange={(e) => setObsVal(e.target.value)}
-                            placeholder="Value"
-                            className="rounded border border-slate-300 px-2 py-1.5 text-xs"
+                            placeholder="Hasil"
+                            aria-label="Hasil"
+                            className="rounded border border-slate-300 px-2 py-1.5 text-sm"
                           />
                           <input
                             type="text"
                             value={obsUnit}
                             onChange={(e) => setObsUnit(e.target.value)}
-                            placeholder="Unit"
-                            className="rounded border border-slate-300 px-2 py-1.5 text-xs"
+                            placeholder="Satuan"
+                            aria-label="Satuan"
+                            className="rounded border border-slate-300 px-2 py-1.5 text-sm"
                           />
                           <button
                             type="submit"
-                            className="inline-flex items-center justify-center gap-1 rounded bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                            className="inline-flex items-center justify-center gap-1 rounded bg-slate-900 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-slate-800"
                           >
                             <Plus className="h-3.5 w-3.5" />
-                            Add
+                            Tambah
                           </button>
                         </form>
                       )}
@@ -2167,43 +2192,45 @@ export default function OmniMedApp() {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <h2 className="text-sm font-bold text-slate-900">
-                          Configured Medical Imaging &amp; XAI Engine
+                          Minta AI membaca gambar
                         </h2>
-                        <p className="text-xs text-slate-500">
-                          PyTorch DenseNet-121 • Internal Service (:8200)
+                        <p className="text-sm text-slate-600">
+                          Hasilnya berupa pola yang menonjol dan{" "}
+                          <Term id="gradcam">peta fokus AI</Term>.
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <Technical>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {imagingCalibration.status === "CALIBRATED_CHECKPOINT" &&
                         imagingCalibration.ece !== null ? (
-                          <span className="rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                          <span className="rounded border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
                             Terkalibrasi Empiris (ECE ={" "}
                             {imagingCalibration.ece.toFixed(4)})
                           </span>
                         ) : imagingCalibration.status === "CUSTOM_CHECKPOINT" ? (
-                          <span className="rounded border border-sky-300 bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-900">
+                          <span className="rounded border border-sky-300 bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-900">
                             Checkpoint Kustom (Belum Terkalibrasi)
                           </span>
                         ) : (
-                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-300">
+                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300">
                             Riset Belum Terkalibrasi (RESEARCH_UNVERIFIED)
                           </span>
                         )}
                         {imagingCalibration.method !== "NONE_UNCALIBRATED" && (
-                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
                             {imagingCalibration.method}
                           </span>
                         )}
                         {imagingCalibration.sha && (
                           <span
-                            className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                            className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
                             title={`SHA-256: ${imagingCalibration.sha}`}
                           >
                             SHA-256: {imagingCalibration.sha.slice(0, 12)}…
                           </span>
                         )}
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
                             imagingCalibration.provenance ===
                             "EXTERNAL_CLINICAL_COHORT"
                               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -2213,14 +2240,15 @@ export default function OmniMedApp() {
                           {imagingCalibration.provenance}
                         </span>
                       </div>
+                      </Technical>
                     </div>
 
                     <div className="space-y-2">
                       <label
                         htmlFor="xai-method-select"
-                        className="block text-xs font-medium text-slate-700"
+                        className="block text-sm font-medium text-slate-700"
                       >
-                        Explainability Attribution Method
+                        Cara AI membaca
                       </label>
                       <select
                         id="xai-method-select"
@@ -2232,13 +2260,13 @@ export default function OmniMedApp() {
                               | "GRAD_CAM_PLUS_OCCLUSION"
                           )
                         }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
                       >
                         <option value="GRAD_CAM">
-                          Grad-CAM (Layer features.denseblock4 Gradient Activation)
+                          Cepat (Grad-CAM)
                         </option>
                         <option value="GRAD_CAM_PLUS_OCCLUSION">
-                          Grad-CAM + Patch Occlusion Sensitivity (7×7 Perturbation)
+                          Lebih teliti, sekitar 10–30 detik (Grad-CAM + Occlusion)
                         </option>
                       </select>
                     </div>
@@ -2248,16 +2276,16 @@ export default function OmniMedApp() {
                         type="button"
                         disabled={!selectedImageId || runningAnalysis}
                         onClick={handleRunAnalysis}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-sky-600 disabled:opacity-50"
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-sky-600 disabled:opacity-50"
                       >
                         <Sparkles className="h-4 w-4" />
                         {runningAnalysis
-                          ? "Running PyTorch Forward/Backward Hooks..."
-                          : "Execute Medical Image & Grad-CAM Analysis"}
+                          ? "AI sedang membaca gambar…"
+                          : "Minta AI membaca gambar"}
                       </button>
                     ) : (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                        Your role (<strong>{user.role}</strong>) has read-only inspection access to completed AI/XAI artifacts.
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                        Sebagai <strong>{ROLE_LABEL[user.role]}</strong>, Anda hanya bisa melihat hasil yang sudah ada.
                       </div>
                     )}
                   </div>
@@ -2265,98 +2293,89 @@ export default function OmniMedApp() {
                   {/* Completed Job Output & Uncertainty Card */}
                   {selectedJob ? (
                     <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <div>
-                          <span className="text-[11px] font-mono text-slate-500">
-                            Job: {selectedJob.id.slice(0, 16)} •{" "}
-                            {selectedJob.execution_device}
-                          </span>
-                          <h3 className="text-sm font-bold text-slate-900">
-                            {selectedJob.predicted_class_label}
-                          </h3>
-                        </div>
-                        <span className="rounded-md bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-900">
-                          {selectedJob.status}
-                        </span>
-                      </div>
+                      {(() => {
+                        const finding = findingText(
+                          selectedJob.predicted_class_code,
+                          selectedJob.predicted_class_label
+                        );
+                        const unc = UNCERTAINTY[selectedJob.uncertainty_level ?? ""];
+                        const top = parsedXaiMeta?.top_regions?.[0];
+                        return (
+                          <div className="space-y-4">
+                            <div>
+                              <p className="text-sm text-slate-600">Pola yang paling menonjol menurut AI</p>
+                              <h3 className="mt-0.5 text-lg font-bold text-slate-900">{finding.label}</h3>
+                              <Technical>
+                                <p className="font-mono text-xs text-slate-500">
+                                  {selectedJob.predicted_class_label} • {selectedJob.id.slice(0, 16)} •{" "}
+                                  {selectedJob.execution_device}
+                                </p>
+                              </Technical>
+                              <p className="mt-2 text-sm leading-relaxed text-slate-700">{finding.meaning}</p>
+                              {top && (
+                                <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                                  AI paling memperhatikan bagian{" "}
+                                  <strong>{regionLabel(top.quadrant_code, top.region_name)}</strong>.
+                                </p>
+                              )}
+                            </div>
 
-                      {/* Plain-Language Summary & Follow-up Recommendation */}
-                      <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-sky-950 space-y-2">
-                        <p className="font-bold flex items-center gap-1.5 text-sky-900">
-                          <Sparkles className="h-3.5 w-3.5 text-sky-600" />
-                          Ringkasan Mudah Dipahami &amp; Rekomendasi Lanjutan
-                        </p>
-                        <p className="leading-relaxed text-slate-700">
-                          AI melihat pola{" "}
-                          <strong className="text-slate-900">
-                            {selectedJob.predicted_class_label}
-                          </strong>{" "}
-                          (skor pola{" "}
-                          <strong>
-                            {((Number(selectedJob.predicted_probability) || 0) * 100).toFixed(1)}%
-                          </strong>
-                          ).{" "}
-                          {parsedXaiMeta?.top_regions?.[0] ? (
-                            <>
-                              Fokus warna merah paling dominan berada di{" "}
-                              <strong className="text-rose-800">
-                                {parsedXaiMeta.top_regions[0].region_name}
-                              </strong>{" "}
-                              (mencakup{" "}
-                              <strong>
-                                {(Number(parsedXaiMeta.active_area_ratio || 0) * 100).toFixed(1)}%
-                              </strong>{" "}
-                              area foto).
-                            </>
-                          ) : null}
-                        </p>
-                        <div className="rounded bg-white/90 p-2.5 border border-sky-200/80 space-y-1 text-[11px] text-slate-700">
-                          <p className="font-semibold text-slate-900">
-                            Langkah Verifikasi yang Disarankan:
-                          </p>
-                          <ul className="list-disc pl-4 space-y-0.5">
-                            <li>
-                              Klik tab <strong>&ldquo;Bandingkan&rdquo;</strong> di penampil gambar kiri untuk mengecek apakah area bercak merah benar-benar sesuai kelainan atau bayangan anatomi normal.
-                            </li>
-                            <li>
-                              {selectedJob.predicted_class_code?.includes("NO_ACUTE")
-                                ? "Pola cenderung normal; tetap konfirmasi visual paru/jaringan secara menyeluruh."
-                                : "Cocokkan lokasi fokus AI dengan keluhan pasien & tabel observasi lab/vital (suhu, CRP, leukosit) di bawah gambar."}
-                            </li>
-                            <li>
-                              Gunakan tombol <strong>Generate Evidence-Grounded Report Draft</strong> di bawah untuk menyusun draf sebelum tinjauan klinisi.
-                            </li>
-                          </ul>
-                        </div>
-                      </div>
+                            <div className="flex gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950">
+                              <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                              <p>
+                                <strong>Seberapa bisa dipercaya?</strong>{" "}
+                                {dataSource === "demo"
+                                  ? "Ini simulasi mode demo, bukan hasil AI asli."
+                                  : modelTrust(selectedJob)}
+                              </p>
+                            </div>
 
-                      {/* Uncertainty & Shannon Entropy Disclosure */}
-                      <div
-                        className={`rounded-lg border p-3 text-xs ${
-                          selectedJob.uncertainty_level === "HIGH_UNCERTAINTY"
-                            ? "border-rose-300 bg-rose-50 text-rose-950"
-                            : "border-amber-300 bg-amber-50 text-amber-950"
-                        }`}
-                      >
-                        <p className="font-bold">
-                          Tingkat Keraguan Model (Uncertainty):{" "}
-                          {selectedJob.uncertainty_level} • Entropi:{" "}
-                          {Math.max(0, Number(selectedJob.shannon_entropy || 0)).toFixed(2)}{" "}
-                          / 2.00 bits
-                        </p>
-                        <p className="mt-1">{selectedJob.uncertainty_reason}</p>
-                      </div>
+                            {unc && (
+                              <div className={`rounded-lg border p-3 text-sm ${TONE_BADGE[unc.tone]}`}>
+                                <p className="font-bold">{unc.label}</p>
+                                <p className="mt-0.5">{unc.meaning}</p>
+                                <Technical>
+                                  <p className="mt-1 text-xs">
+                                    {selectedJob.uncertainty_level} • entropi{" "}
+                                    {Math.max(0, Number(selectedJob.shannon_entropy || 0)).toFixed(2)} / 2.00 bits.{" "}
+                                    {selectedJob.uncertainty_reason}
+                                  </p>
+                                </Technical>
+                              </div>
+                            )}
+
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">Yang perlu dilakukan</p>
+                              <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm leading-relaxed text-slate-700">
+                                <li>
+                                  Tekan <strong>Bandingkan</strong> di atas gambar untuk melihat foto asli di
+                                  samping peta fokus AI.
+                                </li>
+                                <li>
+                                  {finding.isNormal
+                                    ? "Tetap periksa seluruh gambar, karena AI bisa melewatkan sesuatu."
+                                    : "Cocokkan bagian yang ditandai dengan keluhan dan hasil pemeriksaan pasien."}
+                                </li>
+                                <li>Buat draf laporan untuk diperiksa dokter.</li>
+                              </ol>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Candidate Class Probability Distribution */}
                       <div className="space-y-2">
-                        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Distribusi Skor Pola Kandidat (Candidate Patterns)
+                        <p className="text-sm font-bold text-slate-900">
+                          Skor kemiripan tiap pola
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          Ini bukan peluang sakit, hanya seberapa mirip gambar dengan tiap pola.
                         </p>
                         {parsedClassScores.map((cs) => (
                           <div key={cs.class_code} className="space-y-1">
-                            <div className="flex justify-between text-xs">
+                            <div className="flex justify-between text-sm">
                               <span className="font-medium text-slate-800">
-                                {cs.class_label}
+                                {findingText(cs.class_code, cs.class_label).label}
                               </span>
                               <span className="font-mono font-bold text-slate-900">
                                 {(cs.probability * 100).toFixed(1)}%
@@ -2378,11 +2397,11 @@ export default function OmniMedApp() {
                       {parsedXaiMeta && (
                         <div className="space-y-2 border-t border-slate-100 pt-3">
                           <div className="flex items-center justify-between">
-                            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                              Fokus Zona Anatomi ({parsedXaiMeta.method})
+                            <p className="text-sm font-bold text-slate-900">
+                              Bagian yang diperhatikan AI
                             </p>
-                            <span className="text-[11px] text-slate-500">
-                              Semakin penuh = makin diperhatikan AI
+                            <span className="text-xs text-slate-600">
+                              Makin panjang, makin diperhatikan
                             </span>
                           </div>
                           <div className="space-y-2">
@@ -2392,21 +2411,22 @@ export default function OmniMedApp() {
                               return (
                                 <div
                                   key={reg.quadrant_code}
-                                  className={`rounded-lg border px-2.5 py-2 text-xs space-y-1 ${
+                                  className={`rounded-lg border px-2.5 py-2 text-sm space-y-1 ${
                                     idx === 0
                                       ? "border-rose-200 bg-rose-50/50"
                                       : "border-slate-200 bg-slate-50"
                                   }`}
                                 >
                                   <div className="flex items-center justify-between">
-                                    <span className="font-semibold text-slate-800">
-                                      {idx === 0 ? "🎯 " : ""}
-                                      {reg.region_name}
+                                    <span className="font-semibold text-slate-800 first-letter:uppercase">
+                                      {regionLabel(reg.quadrant_code, reg.region_name)}
                                     </span>
-                                    <span className="font-mono text-[11px] text-slate-700">
-                                      Rata-rata {meanPct}% • Puncak{" "}
-                                      <strong>{peakPct}%</strong>
-                                    </span>
+                                    <Technical>
+                                      <span className="font-mono text-xs text-slate-700">
+                                        Rata-rata {meanPct}% • Puncak{" "}
+                                        <strong>{peakPct}%</strong>
+                                      </span>
+                                    </Technical>
                                   </div>
                                   <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                                     <div
@@ -2423,58 +2443,57 @@ export default function OmniMedApp() {
                         </div>
                       )}
 
-                      {/* Model Limitations */}
+                      <Technical>
                       <div className="border-t border-slate-100 pt-3 space-y-1.5">
-                        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        <p className="text-sm font-bold uppercase tracking-wider text-slate-500">
                           Mandatory Model &amp; Clinical Limitations
                         </p>
-                        <ul className="list-disc pl-4 text-xs text-slate-600 space-y-1">
+                        <ul className="list-disc pl-4 text-sm text-slate-600 space-y-1">
                           {parsedLimitations.map((lim, i) => (
                             <li key={i}>{lim}</li>
                           ))}
                         </ul>
                       </div>
+                      </Technical>
 
                       {/* Proceed to Evidence-Grounded Report Drafting */}
                       {permissions?.can_draft_or_edit_report && (
                         <div className="border-t border-slate-200 pt-4 space-y-2">
-                          <label className="block text-xs font-semibold text-slate-800">
-                            Catatan Klinis Tambahan untuk Sintesis Draf Laporan:
+                          <label htmlFor="draft-note" className="block text-sm font-semibold text-slate-800">
+                            Catatan tambahan untuk laporan (boleh kosong)
                           </label>
                           <input
+                            id="draft-note"
                             type="text"
                             value={clinicianContextNote}
                             onChange={(e) =>
                               setClinicianContextNote(e.target.value)
                             }
-                            placeholder="Contoh: qweqwe / observasi klinis tambahan untuk dimasukkan ke Bagian 1..."
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                            placeholder="Contoh: batuk membaik sejak kemarin"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                           />
-                          <p className="text-[11px] text-slate-500">
-                            Catatan ini akan otomatis digabungkan ke <strong>Bagian 1 (Sourced Clinical Facts)</strong> di draf laporan baru.
-                          </p>
                           <button
                             type="button"
                             disabled={generatingDraft}
                             onClick={handleGenerateDraft}
-                            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800"
                           >
                             <FileText className="h-4 w-4" />
                             {generatingDraft
-                              ? "Menyintesis Draf Laporan Berbasis Bukti..."
-                              : "Generate Evidence-Grounded Report Draft →"}
+                              ? "Menyusun draf laporan…"
+                              : "Buat draf laporan"}
                           </button>
                         </div>
                       )}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500 space-y-3">
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 space-y-3">
                       <Brain className="mx-auto h-8 w-8 text-slate-400" />
                       <p className="font-semibold text-slate-700">
-                        No AI / Grad-CAM Analysis Executed Yet for This Case
+                        AI belum membaca gambar ini
                       </p>
                       <p>
-                        Click &ldquo;Execute Medical Image &amp; Grad-CAM Analysis&rdquo; above to run the PyTorch DenseNet-121 vision model and generate spatial attribution maps.
+                        Unggah gambar bila belum ada, lalu tekan &ldquo;Minta AI membaca gambar&rdquo;.
                       </p>
                     </div>
                   )}
@@ -2492,10 +2511,10 @@ export default function OmniMedApp() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Evidence-Grounded Report Drafting &amp; Clinician Sign-Off
+                  Laporan
                 </h1>
-                <p className="text-xs text-slate-600">
-                  Strictly distinguishes sourced clinical facts, model predictions, XAI attribution, and clinician-reviewed narrative.
+                <p className="text-sm text-slate-600">
+                  Draf disusun otomatis dari data pasien dan hasil AI. Laporan baru berlaku setelah disahkan dokter.
                 </p>
               </div>
               {permissions?.can_draft_or_edit_report && (
@@ -2503,25 +2522,26 @@ export default function OmniMedApp() {
                   type="button"
                   disabled={generatingDraft}
                   onClick={handleGenerateDraft}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600"
                 >
                   <Plus className="h-4 w-4" />
-                  Generate New Draft Version for {activeCase?.case_number}
+                  {generatingDraft ? "Menyusun…" : "Buat draf baru"}
                 </button>
               )}
             </div>
 
-            {/* Daftar Riwayat Versi Laporan (Report Version History & Selector) */}
+            <div className="print:hidden">{caseSteps}</div>
+
             {caseReports.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
                 <div className="flex items-center gap-2.5">
                   <FileText className="h-4 w-4 text-sky-700" />
                   <div>
-                    <h2 className="text-xs font-bold text-slate-900">
-                      Daftar Versi Laporan Kasus Ini ({caseReports.length} Versi Tersimpan):
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Versi laporan ({caseReports.length})
                     </h2>
-                    <p className="text-[11px] text-slate-500">
-                      Klik salah satu versi di bawah untuk memeriksa isinya. (Nomor 1 s/d 5 di bawah adalah 5 Bagian Struktur Dokumen Laporan).
+                    <p className="text-xs text-slate-500">
+                      Pilih versi untuk melihat isinya.
                     </p>
                   </div>
                 </div>
@@ -2541,15 +2561,15 @@ export default function OmniMedApp() {
                           setEditImpression(rep.impression_narrative);
                           setEditLimitations(rep.limitations_section);
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition border ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition border ${
                           isSelected
                             ? "bg-sky-900 text-white border-sky-900 shadow-sm ring-2 ring-sky-500/30"
                             : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                         }`}
                       >
-                        <span>Versi v{rep.version}</span>
+                        <span>Versi {rep.version}</span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${
                             rep.status === "APPROVED"
                               ? isSelected
                                 ? "bg-emerald-400 text-slate-950"
@@ -2563,7 +2583,7 @@ export default function OmniMedApp() {
                               : "bg-amber-100 text-amber-800"
                           }`}
                         >
-                          {rep.status}
+                          {reportStatus(rep.status).label}
                         </span>
                       </button>
                     );
@@ -2573,13 +2593,13 @@ export default function OmniMedApp() {
             )}
 
             {!selectedReport ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-xs text-slate-500 space-y-3">
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500 space-y-3">
                 <FileText className="mx-auto h-8 w-8 text-slate-400" />
                 <p className="font-semibold text-slate-700">
-                  No Report Draft Generated Yet for {activeCase?.case_number}
+                  Belum ada laporan untuk kasus ini
                 </p>
                 <p>
-                  Generate an evidence-grounded draft from the Image &amp; XAI Workspace or click the button above.
+                  {permissions?.can_draft_or_edit_report ? "Tekan “Buat draf baru” di atas untuk menyusunnya." : "Laporan dibuat oleh dokter yang menangani kasus ini."}
                 </p>
               </div>
             ) : (
@@ -2588,16 +2608,17 @@ export default function OmniMedApp() {
                 <div className="lg:col-span-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4">
                     <div>
-                      <span className="font-mono text-xs text-slate-500">
-                        Report ID: {selectedReport.id} • Version v
-                        {selectedReport.version}
-                      </span>
+                      <Technical>
+                        <span className="font-mono text-sm text-slate-500">
+                          {selectedReport.id} • v{selectedReport.version}
+                        </span>
+                      </Technical>
                       <h2 className="text-base font-bold text-slate-900">
-                        Diagnostic Decision-Support Draft ({activeCase?.case_number})
+                        Laporan {activeCase?.case_number}, versi {selectedReport.version}
                       </h2>
                     </div>
                     <span
-                      className={`rounded-md px-3 py-1 text-xs font-bold ${
+                      className={`rounded-md px-3 py-1 text-sm font-bold ${
                         selectedReport.status === "APPROVED"
                           ? "bg-emerald-100 text-emerald-900"
                           : selectedReport.status === "REJECTED"
@@ -2605,59 +2626,120 @@ export default function OmniMedApp() {
                           : "bg-amber-100 text-amber-900"
                       }`}
                     >
-                      {selectedReport.status}
+                      {reportStatus(selectedReport.status).label}
                     </span>
                   </div>
 
+                  {/* Ringkasan bahasa awam, bisa dicetak */}
+                  {(() => {
+                    const job =
+                      caseJobs.find((j) => j.id === selectedReport.analysis_job_id) ?? null;
+                    const finding = job
+                      ? findingText(job.predicted_class_code, job.predicted_class_label)
+                      : null;
+                    return (
+                      <section className="rounded-lg border border-sky-200 bg-sky-50 p-4 print:border-slate-400 print:bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-slate-900">Ringkasan bahasa sederhana</h3>
+                          <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-slate-50 print:hidden"
+                          >
+                            <Printer aria-hidden className="h-3.5 w-3.5" />
+                            Cetak / simpan PDF
+                          </button>
+                        </div>
+                        <dl className="mt-3 space-y-2 text-sm leading-relaxed text-slate-800">
+                          <div>
+                            <dt className="font-semibold">Pasien</dt>
+                            <dd>{activePatient?.full_name} ({activePatient?.mrn}), data buatan</dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold">Pemeriksaan</dt>
+                            <dd>{activeCase ? modalityLabel(activeCase.modality) : "-"}. Keluhan: {activeCase?.chief_complaint}</dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold">Yang dilihat AI</dt>
+                            <dd>
+                              {finding
+                                ? `${finding.label}. ${finding.meaning}`
+                                : "Laporan ini dibuat tanpa hasil AI."}
+                              {job && (
+                                <span className="block text-slate-700">
+                                  {dataSource === "demo"
+                                    ? "Ini simulasi mode demo, bukan hasil AI asli."
+                                    : modelTrust(job)}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold">Keputusan dokter</dt>
+                            <dd>
+                              {selectedReport.status === "DRAFT_PENDING_REVIEW"
+                                ? "Belum diperiksa dokter. Jangan dijadikan pegangan."
+                                : `${reportStatus(selectedReport.status).label}. Catatan: “${selectedReport.reviewer_notes ?? "-"}”`}
+                            </dd>
+                          </div>
+                        </dl>
+                        <p className="mt-3 text-xs text-slate-700">
+                          Alat bantu belajar dan riset, bukan hasil diagnosis.
+                        </p>
+                      </section>
+                    );
+                  })()}
+
                   {[
                     {
-                      label: "1. Sourced Clinical Facts & LOINC Observations",
+                      label: "1. Data dan hasil pemeriksaan pasien",
                       val: editFacts,
                       setter: setEditFacts,
-                      badge: "SOURCED CLINICAL RECORD",
+                      badge: "Dari data pasien",
                       rows: 8,
                     },
                     {
                       label:
-                        "2. Configured Model Prediction Output & Uncertainty",
+                        "2. Hasil AI dan tingkat keraguannya",
                       val: editModelFindings,
                       setter: setEditModelFindings,
-                      badge: `MODEL PREDICTION (${selectedJob?.calibration_status || "RESEARCH_UNVERIFIED"})`,
+                      badge: "Dari AI",
                       rows: 6,
                     },
                     {
-                      label: "3. Grad-CAM Spatial Attribution Interpretation",
+                      label: "3. Bagian gambar yang diperhatikan AI",
                       val: editXaiSection,
                       setter: setEditXaiSection,
-                      badge: "XAI ATTRIBUTION",
+                      badge: "Dari AI",
                       rows: 5,
                     },
                     {
                       label:
-                        "4. Clinician Impression & Decision-Support Narrative",
+                        "4. Kesan dan kesimpulan sementara",
                       val: editImpression,
                       setter: setEditImpression,
-                      badge: "DRAFT NARRATIVE",
+                      badge: "Perlu ditinjau dokter",
                       rows: 6,
                     },
                     {
-                      label: "5. Mandatory Limitations & Safety Disclosures",
+                      label: "5. Keterbatasan dan peringatan",
                       val: editLimitations,
                       setter: setEditLimitations,
-                      badge: "CLINICAL SAFETY",
+                      badge: "Wajib dibaca",
                       rows: 5,
                     },
                   ].map((sec) => (
-                    <div key={sec.label} className="space-y-1.5">
+                    <div key={sec.label} className="space-y-1.5 print:hidden">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-slate-800">
+                        <label htmlFor={`report-${sec.label[0]}`} className="text-sm font-bold text-slate-800">
                           {sec.label}
                         </label>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                           {sec.badge}
                         </span>
                       </div>
                       <textarea
+                        id={`report-${sec.label[0]}`}
                         rows={sec.rows || 5}
                         value={sec.val}
                         disabled={
@@ -2665,11 +2747,11 @@ export default function OmniMedApp() {
                           selectedReport.status === "APPROVED"
                         }
                         onChange={(e) => sec.setter(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs text-slate-800 disabled:opacity-75 focus:bg-white focus:ring-2 focus:ring-sky-500"
+                        className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-sm text-slate-800 disabled:opacity-75 focus:bg-white focus:ring-2 focus:ring-sky-500"
                       />
                       {sec.label.startsWith("1.") && sec.val.includes("Clinician Context Note:") && (
-                        <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] text-sky-800">
-                          ✓ <strong>Catatan Klinisi Tambahan Tersemat:</strong> Teks catatan yang Anda masukkan saat Generate Draft tersimpan di baris paling bawah Bagian 1 ini.
+                        <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-800">
+                          Catatan tambahan Anda ada di baris paling bawah bagian ini.
                         </div>
                       )}
                     </div>
@@ -2677,40 +2759,40 @@ export default function OmniMedApp() {
 
                   {permissions?.can_draft_or_edit_report &&
                     selectedReport.status !== "APPROVED" && (
-                      <div className="flex justify-end">
+                      <div className="flex justify-end print:hidden">
                         <button
                           type="button"
                           disabled={savingReport}
                           onClick={handleSaveReportEdits}
-                          className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800"
                         >
-                          Save Clinician Edits to Draft
+                          Simpan perubahan
                         </button>
                       </div>
                     )}
                 </div>
 
                 {/* Right Column: Provenance Citations & Clinician Review Sign-Off */}
-                <div className="lg:col-span-4 space-y-6">
+                <div className="lg:col-span-4 space-y-6 print:hidden">
                   {/* Clinician / Reviewer Sign-Off Box */}
                   <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
                     <div className="flex items-center gap-2">
                       <ClipboardCheck className="h-5 w-5 text-sky-700" />
                       <h3 className="text-sm font-bold text-slate-900">
-                        Clinician Review &amp; Attestation
+                        Keputusan dokter
                       </h3>
                     </div>
 
                     {selectedReport.reviewed_at && (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm space-y-1">
                         <p className="font-bold text-slate-900">
-                          Reviewed Status: {selectedReport.status}
+                          {reportStatus(selectedReport.status).label}
                         </p>
                         <p className="text-slate-600">
-                          Reviewer ID: <code>{selectedReport.reviewer_id}</code>
+                          Oleh: <code>{selectedReport.reviewer_id}</code>
                         </p>
                         <p className="text-slate-600">
-                          Timestamp: {selectedReport.reviewed_at}
+                          {new Date(selectedReport.reviewed_at).toLocaleString("id-ID")}
                         </p>
                         <p className="mt-1 italic text-slate-800">
                           &ldquo;{selectedReport.reviewer_notes}&rdquo;
@@ -2719,26 +2801,26 @@ export default function OmniMedApp() {
                     )}
 
                     {selectedReport.status === "APPROVED" ? (
-                      <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950 space-y-2">
+                      <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950 space-y-2">
                         <div className="flex items-center gap-1.5 font-bold text-emerald-900">
                           <CheckCircle2 className="h-4 w-4 text-emerald-700 flex-shrink-0" />
-                          <span>Laporan Versi v{selectedReport.version} Ini Sudah APPROVED</span>
+                          <span>Versi {selectedReport.version} sudah disahkan</span>
                         </div>
-                        <p className="text-[11px] text-emerald-800">
-                          Laporan ini telah disetujui resmi dan terkunci. Kolom catatan tanda tangan tidak perlu diisi lagi.
+                        <p className="text-xs text-emerald-800">
+                          Laporan terkunci dan tidak bisa diubah.
                         </p>
-                        <p className="text-[11px] text-emerald-800">
-                          Bila Anda ingin membuat revisi draf baru, klik tombol <strong>Generate New Draft Version</strong> di kanan atas.
+                        <p className="text-xs text-emerald-800">
+                          Perlu revisi? Tekan <strong>Buat draf baru</strong> di atas.
                         </p>
                       </div>
                     ) : selectedReport.status === "REJECTED" ? (
-                      <div className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-xs text-rose-950 space-y-2">
+                      <div className="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-950 space-y-2">
                         <div className="flex items-center gap-1.5 font-bold text-rose-900">
                           <AlertTriangle className="h-4 w-4 text-rose-700 flex-shrink-0" />
-                          <span>Laporan Versi v{selectedReport.version} Ini Telah Ditolak (REJECTED)</span>
+                          <span>Versi {selectedReport.version} ditolak</span>
                         </div>
-                        <p className="text-[11px] text-rose-800">
-                          Draf ini sudah berstatus ditolak. Anda dapat mengklik tombol <strong>Generate New Draft Version</strong> di atas untuk membuat draf baru.
+                        <p className="text-xs text-rose-800">
+                          Tekan <strong>Buat draf baru</strong> di atas untuk memperbaikinya.
                         </p>
                       </div>
                     ) : permissions?.can_review_approve_report ? (
@@ -2746,12 +2828,12 @@ export default function OmniMedApp() {
                         <div>
                           <label
                             htmlFor="reviewer-attestation-note"
-                            className="block text-xs font-semibold text-slate-800"
+                            className="block text-sm font-semibold text-slate-800"
                           >
-                            Catatan Pengesahan Dokter (Wajib Saat Approve / Reject)
+                            Catatan dokter (wajib)
                           </label>
-                          <p className="text-[11px] text-slate-500">
-                            Tuliskan alasan klinis verifikasi Anda di bawah sebelum menekan tombol Approve atau Reject:
+                          <p className="text-xs text-slate-500">
+                            Tulis alasan keputusan Anda, minimal 5 huruf.
                           </p>
                         </div>
                         <textarea
@@ -2759,31 +2841,31 @@ export default function OmniMedApp() {
                           rows={3}
                           value={reviewerNote}
                           onChange={(e) => setReviewerNote(e.target.value)}
-                          placeholder="Masukkan catatan verifikasi klinis dokter untuk tanda tangan pengesahan..."
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:ring-2 focus:ring-sky-500"
+                          placeholder="Contoh: foto sudah saya periksa, sesuai dengan keluhan pasien"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                         <div className="grid grid-cols-2 gap-2.5">
                           <button
                             type="button"
-                            disabled={savingReport}
+                            disabled={savingReport || reviewerNote.trim().length < 5}
                             onClick={() => handleReviewDecision("APPROVE")}
-                            className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-600"
+                            className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
                           >
-                            Approve Draft
+                            Sahkan
                           </button>
                           <button
                             type="button"
-                            disabled={savingReport}
+                            disabled={savingReport || reviewerNote.trim().length < 5}
                             onClick={() => handleReviewDecision("REJECT")}
-                            className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white hover:bg-rose-600"
+                            className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-bold text-white hover:bg-rose-600 disabled:opacity-50"
                           >
-                            Reject Draft
+                            Tolak
                           </button>
                         </div>
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-500">
-                        Read-only users cannot sign off or reject report drafts.
+                      <p className="text-sm text-slate-500">
+                        Peran Anda tidak bisa mengesahkan atau menolak laporan.
                       </p>
                     )}
                   </div>
@@ -2791,19 +2873,19 @@ export default function OmniMedApp() {
                   {/* Provenance & Evidence References */}
                   <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
                     <h3 className="text-sm font-bold text-slate-900">
-                      Evidence Provenance Chain ({parsedProvenance.length})
+                      Sumber isi laporan ({parsedProvenance.length})
                     </h3>
                     <div className="space-y-2.5">
                       {parsedProvenance.map((cit) => (
                         <div
                           key={cit.ref_id}
-                          className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1"
+                          className="[overflow-wrap:anywhere] rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm space-y-1"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="rounded bg-sky-100 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-900">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="break-all rounded bg-sky-100 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-900">
                               [{cit.ref_id}]
                             </span>
-                            <span className="text-[10px] font-semibold text-slate-500">
+                            <span className="text-[11px] font-semibold text-slate-500">
                               {cit.source_type}
                             </span>
                           </div>
@@ -2829,10 +2911,10 @@ export default function OmniMedApp() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  HL7 FHIR R4 (v4.0.1) Interoperability &amp; Bundle Validation
+                  Data FHIR
                 </h1>
-                <p className="text-xs text-slate-600">
-                  Generates and validates Patient, Practitioner, Encounter, Observation, ImagingStudy, and DiagnosticReport resources.
+                <p className="text-sm text-slate-600">
+                  Data kasus dalam format standar HL7 FHIR R4, supaya bisa dibaca sistem rumah sakit lain.
                 </p>
               </div>
               {permissions?.can_export_fhir && (
@@ -2840,10 +2922,10 @@ export default function OmniMedApp() {
                   type="button"
                   disabled={loadingFhir}
                   onClick={() => loadFhirBundle(true)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600"
+                  className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600"
                 >
                   <FileCode2 className="h-4 w-4" />
-                  Validate &amp; Export FHIR R4 Bundle ({activeCase?.case_number})
+                  Periksa dan catat ekspor
                 </button>
               )}
             </div>
@@ -2854,13 +2936,13 @@ export default function OmniMedApp() {
                   <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
                     <div className="flex items-center justify-between">
                       <h2 className="text-sm font-bold text-slate-900">
-                        Structural &amp; Terminology Validation
+                        Hasil pemeriksaan format
                       </h2>
-                      <span className="rounded bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+                      <span className="rounded bg-emerald-100 px-2.5 py-0.5 text-sm font-bold text-emerald-900">
                         VALID R4 BUNDLE
                       </span>
                     </div>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-sm text-slate-600">
                       External Server (Port 8300) Status:{" "}
                       <strong className="text-slate-900">
                         {fhirData.external_server_status}
@@ -2872,7 +2954,7 @@ export default function OmniMedApp() {
                       ).map(([resType, count]) => (
                         <div
                           key={resType}
-                          className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                          className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                         >
                           <span className="font-medium text-slate-700">
                             {resType}
@@ -2883,25 +2965,25 @@ export default function OmniMedApp() {
                         </div>
                       ))}
                     </div>
-                    <ul className="list-disc pl-4 text-xs text-slate-600 space-y-1 pt-2">
+                    <ul className="list-disc pl-4 text-sm text-slate-600 space-y-1 pt-2">
                       {fhirData.validation.checks_passed.map((chk, idx) => (
                         <li key={idx}>{chk}</li>
                       ))}
                     </ul>
-                    <p className="rounded bg-amber-50 p-2.5 text-[11px] text-amber-900 border border-amber-200">
+                    <p className="rounded bg-amber-50 p-2.5 text-xs text-amber-900 border border-amber-200">
                       {fhirData.validation.compliance_disclosure}
                     </p>
                   </div>
                 </div>
 
                 <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-slate-950 p-4 shadow-sm">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-xs text-slate-400">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-sm text-slate-400">
                     <span>FHIR R4 Bundle JSON Payload</span>
                     <span className="font-mono">
                       {fhirData.validation.total_entries} Resources
                     </span>
                   </div>
-                  <pre className="mt-3 max-h-[500px] overflow-auto font-mono text-xs text-sky-300">
+                  <pre className="mt-3 max-h-[500px] overflow-auto font-mono text-sm text-sky-300">
                     {JSON.stringify(fhirData.bundle, null, 2)}
                   </pre>
                 </div>
@@ -2917,37 +2999,27 @@ export default function OmniMedApp() {
           <div className="space-y-6">
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                User Provisioning &amp; Role-Based Access Control (RBAC)
+                Pengguna
               </h1>
-              <p className="text-xs text-slate-600">
-                Restricted to Administrators. Role changes and account deactivations take effect immediately on the server.
+              <p className="text-sm text-slate-600">
+                Perubahan peran dan status langsung berlaku.
               </p>
             </div>
 
-            {!permissions?.can_manage_users ? (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 p-6 text-xs text-rose-950 space-y-2">
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <Lock className="h-4 w-4 text-rose-700" />
-                  Access Denied — Administrator Role Required
-                </div>
-                <p>
-                  Your active session role is <strong>{user.role}</strong>. Server-side RBAC policy blocks non-administrators from provisioning or modifying user accounts.
-                </p>
-              </div>
-            ) : (
+            {permissions?.can_manage_users && (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="lg:col-span-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-x-auto">
                   <h2 className="text-sm font-bold text-slate-900 mb-3">
-                    Provisioned Accounts ({adminUsers.length})
+                    Daftar pengguna ({adminUsers.length})
                   </h2>
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-slate-500">
-                        <th className="py-2 pr-3">Name &amp; Email</th>
-                        <th className="py-2 pr-3">Role</th>
-                        <th className="py-2 pr-3">Specialty</th>
+                        <th className="py-2 pr-3">Nama dan email</th>
+                        <th className="py-2 pr-3">Peran</th>
+                        <th className="py-2 pr-3">Bidang</th>
                         <th className="py-2 pr-3">Status</th>
-                        <th className="py-2">Actions</th>
+                        <th className="py-2">Tindakan</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -2963,21 +3035,13 @@ export default function OmniMedApp() {
                             <select
                               aria-label={`Change role for ${u.email}`}
                               value={u.role}
-                              onChange={async (e) => {
-                                await apiFetch(`/api/admin/users/${u.id}`, {
-                                  method: "PATCH",
-                                  body: JSON.stringify({
-                                    role: e.target.value,
-                                  }),
-                                });
-                                loadAdminUsers();
-                              }}
-                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
+                              onChange={(e) => updateUser(u.id, { role: e.target.value })}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-sm font-semibold"
                             >
-                              <option value="admin">admin</option>
-                              <option value="clinician">clinician</option>
-                              <option value="reviewer">reviewer</option>
-                              <option value="readonly">readonly</option>
+                              <option value="admin">{ROLE_LABEL.admin}</option>
+                              <option value="clinician">{ROLE_LABEL.clinician}</option>
+                              <option value="reviewer">{ROLE_LABEL.reviewer}</option>
+                              <option value="readonly">{ROLE_LABEL.readonly}</option>
                             </select>
                           </td>
                           <td className="py-2.5 pr-3 text-slate-600">
@@ -2985,31 +3049,23 @@ export default function OmniMedApp() {
                           </td>
                           <td className="py-2.5 pr-3">
                             <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                              className={`rounded px-2 py-0.5 text-[11px] font-bold ${
                                 u.is_active === 1
                                   ? "bg-emerald-100 text-emerald-800"
                                   : "bg-rose-100 text-rose-800"
                               }`}
                             >
-                              {u.is_active === 1 ? "ACTIVE" : "DEACTIVATED"}
+                              {u.is_active === 1 ? "Aktif" : "Nonaktif"}
                             </span>
                           </td>
                           <td className="py-2.5">
                             {u.id !== user.user_id && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await apiFetch(`/api/admin/users/${u.id}`, {
-                                    method: "PATCH",
-                                    body: JSON.stringify({
-                                      is_active: u.is_active === 0,
-                                    }),
-                                  });
-                                  loadAdminUsers();
-                                }}
-                                className="text-xs font-semibold text-sky-700 hover:underline"
+                                onClick={() => updateUser(u.id, { is_active: u.is_active === 0 })}
+                                className="text-sm font-semibold text-sky-700 hover:underline"
                               >
-                                {u.is_active === 1 ? "Deactivate" : "Activate"}
+                                {u.is_active === 1 ? "Nonaktifkan" : "Aktifkan"}
                               </button>
                             )}
                           </td>
@@ -3022,7 +3078,7 @@ export default function OmniMedApp() {
                 {/* Provision New User Form */}
                 <div className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
                   <h2 className="text-sm font-bold text-slate-900">
-                    Provision New Authorized User
+                    Tambah pengguna
                   </h2>
                   <form
                     onSubmit={async (e) => {
@@ -3045,27 +3101,27 @@ export default function OmniMedApp() {
                         loadAdminUsers();
                         setBannerNotice({
                           type: "success",
-                          title: "User Account Provisioned",
+                          title: "Pengguna dibuat",
                           message:
-                            "Hashed password with Argon2id and assigned synthetic patient scope.",
+                            "Akun sudah bisa dipakai untuk masuk.",
                         });
                       } catch (err) {
                         setBannerNotice({
                           type: "error",
-                          title: "User Creation Failed",
+                          title: "Pengguna gagal dibuat",
                           message:
                             err instanceof Error ? err.message : "Error",
                         });
                       }
                     }}
-                    className="space-y-3 text-xs"
+                    className="space-y-3 text-sm"
                   >
                     <input
                       type="text"
                       required
                       value={newUserName}
                       onChange={(e) => setNewUserName(e.target.value)}
-                      placeholder="Full Name & Credentials (e.g. Dr. Jane Doe, MD)"
+                      placeholder="Nama lengkap"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2"
                     />
                     <input
@@ -3073,7 +3129,7 @@ export default function OmniMedApp() {
                       required
                       value={newUserEmail}
                       onChange={(e) => setNewUserEmail(e.target.value)}
-                      placeholder="Email Address"
+                      placeholder="Email"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2"
                     />
                     <select
@@ -3082,17 +3138,17 @@ export default function OmniMedApp() {
                       onChange={(e) => setNewUserRole(e.target.value)}
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                     >
-                      <option value="clinician">Clinician</option>
-                      <option value="reviewer">Reviewer</option>
-                      <option value="readonly">Read-Only</option>
-                      <option value="admin">Administrator</option>
+                      <option value="clinician">{ROLE_LABEL.clinician}</option>
+                      <option value="reviewer">{ROLE_LABEL.reviewer}</option>
+                      <option value="readonly">{ROLE_LABEL.readonly}</option>
+                      <option value="admin">{ROLE_LABEL.admin}</option>
                     </select>
                     <input
                       type="text"
                       required
                       value={newUserSpecialty}
                       onChange={(e) => setNewUserSpecialty(e.target.value)}
-                      placeholder="Clinical Specialty"
+                      placeholder="Bidang"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2"
                     />
                     <input
@@ -3101,14 +3157,14 @@ export default function OmniMedApp() {
                       minLength={8}
                       value={newUserPassword}
                       onChange={(e) => setNewUserPassword(e.target.value)}
-                      placeholder="Initial Password (min 8 chars)"
+                      placeholder="Kata sandi awal (minimal 8 huruf)"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2"
                     />
                     <button
                       type="submit"
                       className="w-full rounded-lg bg-sky-700 px-4 py-2 font-bold text-white hover:bg-sky-600"
                     >
-                      Create User Account
+                      Buat pengguna
                     </button>
                   </form>
                 </div>
@@ -3125,10 +3181,10 @@ export default function OmniMedApp() {
             <div className="flex items-center justify-between">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Operational Service Topology &amp; Security Audit Trail
+                  Aktivitas &amp; Sistem
                 </h1>
-                <p className="text-xs text-slate-600">
-                  Verifies live service health on assigned ports (3100, 8100, 8200, 8300, 5433) and displays PHI-redacted audit events.
+                <p className="text-sm text-slate-600">
+                  Status layanan, dan catatan siapa melakukan apa.
                 </p>
               </div>
             </div>
@@ -3136,40 +3192,40 @@ export default function OmniMedApp() {
             {/* Service Port Health Cards */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-1">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-sm">
                   <span className="font-bold text-slate-900">
                     Frontend UI (:3100)
                   </span>
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                     ONLINE
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Next.js 14 + Tailwind CSS v3
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-1">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-sm">
                   <span className="font-bold text-slate-900">
                     Rust Backend (:8100)
                   </span>
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                     {systemStatus?.rust_backend.status || "ONLINE"}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {systemStatus?.rust_backend.database_mode || "Axum + SQLx"}
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-1">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-sm">
                   <span className="font-bold text-slate-900">
                     Python XAI (:8200)
                   </span>
                   <span
-                    className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                    className={`rounded px-2 py-0.5 text-[11px] font-bold ${
                       systemStatus?.python_ai_service.status === "ONLINE"
                         ? "bg-emerald-100 text-emerald-800"
                         : "bg-amber-100 text-amber-800"
@@ -3178,21 +3234,21 @@ export default function OmniMedApp() {
                     {systemStatus?.python_ai_service.status || "CHECKING"}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   PyTorch DenseNet-121 + Grad-CAM
                 </p>
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-1">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between text-sm">
                   <span className="font-bold text-slate-900">
                     FHIR R4 (:8300)
                   </span>
-                  <span className="rounded bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-900">
+                  <span className="rounded bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-900">
                     LOCAL R4 ACTIVE
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {systemStatus?.fhir_interoperability
                     .external_fhir_server_status || "Optional external server"}
                 </p>
@@ -3202,25 +3258,25 @@ export default function OmniMedApp() {
             {/* Immutable Security & Workflow Audit Log Table */}
             <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="text-sm font-bold text-slate-900 mb-3">
-                Immutable Security &amp; Clinical Workflow Audit Trail
+                Catatan aktivitas
               </h2>
               {!permissions?.can_view_audit_logs ? (
-                <p className="text-xs text-slate-500">
-                  Full system audit log inspection is restricted to Administrators and Reviewers. Showing your recent personal session events ({recentAudits.length}).
+                <p className="text-sm text-slate-500">
+                  Menampilkan aktivitas terbaru Anda ({recentAudits.length}). Catatan lengkap hanya untuk Administrator dan Dokter Peninjau.
                 </p>
               ) : null}
 
               <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2 pr-3">Timestamp</th>
-                      <th className="py-2 pr-3">Actor</th>
-                      <th className="py-2 pr-3">Category</th>
-                      <th className="py-2 pr-3">Action</th>
-                      <th className="py-2 pr-3">Resource</th>
-                      <th className="py-2 pr-3">Outcome</th>
-                      <th className="py-2">Redacted Details</th>
+                      <th className="py-2 pr-3">Waktu</th>
+                      <th className="py-2 pr-3">Pelaku</th>
+                      <th className="py-2 pr-3">Kategori</th>
+                      <th className="py-2 pr-3">Tindakan</th>
+                      <th className="py-2 pr-3">Objek</th>
+                      <th className="py-2 pr-3">Hasil</th>
+                      <th className="py-2">Rincian</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -3229,29 +3285,29 @@ export default function OmniMedApp() {
                       : recentAudits
                     ).map((log) => (
                       <tr key={log.id}>
-                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">
+                        <td className="py-2 pr-3 font-mono text-xs text-slate-500">
                           {log.created_at.slice(0, 19).replace("T", " ")}
                         </td>
                         <td className="py-2 pr-3">
                           <span className="font-medium text-slate-900">
                             {log.actor_email}
                           </span>{" "}
-                          <span className="text-[10px] uppercase text-slate-500">
+                          <span className="text-[11px] uppercase text-slate-500">
                             ({log.actor_role})
                           </span>
                         </td>
-                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-700">
+                        <td className="py-2 pr-3 font-mono text-xs text-slate-700">
                           {log.event_category}
                         </td>
                         <td className="py-2 pr-3 font-semibold text-slate-900">
                           {log.event_action}
                         </td>
-                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">
+                        <td className="py-2 pr-3 font-mono text-xs text-slate-600">
                           {log.resource_type}:{log.resource_id.slice(0, 14)}
                         </td>
                         <td className="py-2 pr-3">
                           <span
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded px-2 py-0.5 text-[11px] font-bold ${
                               log.outcome === "SUCCESS"
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-rose-100 text-rose-800"
@@ -3273,5 +3329,6 @@ export default function OmniMedApp() {
         )}
       </main>
     </div>
+    </DetailProvider>
   );
 }

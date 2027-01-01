@@ -43,11 +43,11 @@ test("Main clinical workspace enforces RBAC visibility, provenance citations, an
   assert.match(pageSrc, /RESEARCH_UNVERIFIED/);
   assert.match(pageSrc, /Terkalibrasi Empiris/);
   assert.match(pageSrc, /Checkpoint Kustom \(Belum Terkalibrasi\)/);
-  assert.match(pageSrc, /Evidence Provenance Chain/);
+  assert.match(pageSrc, /Sumber isi laporan/);
   assert.match(pageSrc, /Test Cross-Patient IDOR Guard/);
-  assert.match(pageSrc, /aria-label="Primary Workspace Navigation"/);
+  assert.match(pageSrc, /aria-label="Menu utama"/);
   assert.match(pageSrc, /role="alert"/);
-  assert.match(pageSrc, /ICU Early Warning/);
+  assert.match(pageSrc, /Pantauan ICU/);
 });
 
 test("IcuEarlyWarningWorkspace implements 6-12h horizon, SHAP attributions, alert sign-off, and physiological trends", () => {
@@ -60,8 +60,8 @@ test("IcuEarlyWarningWorkspace implements 6-12h horizon, SHAP attributions, aler
   assert.match(icuSrc, /TreeExplainer Local/);
   assert.match(icuSrc, /INCREASES_RISK/);
   assert.match(icuSrc, /DECREASES_RISK/);
-  assert.match(icuSrc, /Acknowledge Clinical Deterioration Alert/);
-  assert.match(icuSrc, /Longitudinal Observations & Temporal Trends/);
+  assert.match(icuSrc, /Catat tindakan untuk peringatan ini/);
+  assert.match(icuSrc, /<VitalsCheck/);
   assert.match(icuSrc, /Measured Metrics on Held-Out Test Set/);
   assert.match(icuSrc, /Monotonic Clinical Guard: ACTIVE/);
   assert.match(icuSrc, /Lactate/);

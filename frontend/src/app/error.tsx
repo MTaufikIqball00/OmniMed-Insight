@@ -26,12 +26,12 @@ export default function GlobalError({
               Terjadi Kesalahan Aplikasi
             </h2>
             <p className="text-xs text-slate-500">
-              OmniMed Insight Runtime Guard
+              OmniMed Insight
             </p>
           </div>
         </div>
         <p className="text-sm text-slate-600">
-          Aplikasi mendeteksi pengecualian pada browser client. Seluruh data pasien dan model backend tetap aman.
+          Ada masalah saat menampilkan halaman. Coba pulihkan, atau kembali ke beranda.
         </p>
         {error?.message && (
           <div className="rounded-lg bg-rose-50 border border-rose-100 p-3 font-mono text-xs text-rose-800 break-all">

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3100 -H 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "test": "node --test __tests__/ui_contracts.test.mjs"
+    "test": "node --test __tests__/ui_contracts.test.mjs __tests__/behavior.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.454.0",

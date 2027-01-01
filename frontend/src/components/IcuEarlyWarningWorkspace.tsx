@@ -2,23 +2,16 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  Activity,
-  AlertCircle,
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
   Clock,
-  ExternalLink,
-  FileText,
   Info,
   Layers,
   RefreshCw,
   Shield,
   ShieldAlert,
-  Sliders,
-  TrendingDown,
-  TrendingUp,
   UserCheck,
   Zap,
 } from "lucide-react";
@@ -35,6 +28,20 @@ import {
   PatientRecord,
   ReliabilityBin,
 } from "@/lib/api";
+
+import { Technical, Term } from "@/components/PlainUi";
+import VitalsCheck from "@/components/VitalsCheck";
+import {
+  acuity,
+  aiDisagreesWithVitals,
+  featureLabel,
+  latestVitals,
+  normalRange,
+  outOfThousand,
+  riskTier,
+  TONE_BADGE,
+  VITALS,
+} from "@/lib/plainLanguage";
 
 function parseIcuReliabilityBins(
   bins?: ReliabilityBin[],
@@ -80,22 +87,22 @@ function ReliabilityCurveMini({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-bold text-slate-900">
           Visual Mini Calibration / Reliability Check
         </span>
         {isCalibrated ? (
-          <span className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+          <span className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-900">
             Terkalibrasi Empiris (ECE = {eceScore.toFixed(4)})
           </span>
         ) : (
-          <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+          <span className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-900">
             Riset Belum Terkalibrasi
           </span>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-600 font-mono">
+      <div className="flex flex-wrap items-center justify-between text-xs text-slate-600 font-mono">
         <span>Method: {calibrationMethod}</span>
         <span>
           ECE: {eceScore !== null ? eceScore.toFixed(4) : "N/A"} • {bins.length} bins (n={totalCount})
@@ -161,7 +168,7 @@ function ReliabilityCurveMini({
           </svg>
         </div>
       ) : (
-        <p className="rounded border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
+        <p className="rounded border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900">
           Reliability bins belum tersedia untuk prediksi/model ini (skor masih mentah sebelum kalibrasi pasca-pelatihan).
         </p>
       )}
@@ -212,8 +219,8 @@ export default function IcuEarlyWarningWorkspace({
         setSelectedStayId(loadedStays[0].stay_id);
       }
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : "Failed to load ICU stays.";
-      onShowNotice?.({ type: "error", title: "ICU Stays Error", message: msg });
+      const msg = err instanceof ApiRequestError ? err.message : "Coba muat ulang halaman.";
+      onShowNotice?.({ type: "error", title: "Daftar pasien ICU gagal dimuat", message: msg });
     } finally {
       setLoadingStays(false);
     }
@@ -268,8 +275,8 @@ export default function IcuEarlyWarningWorkspace({
         setAllModels([res.active_model]);
       }
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : "Failed to load ICU workspace.";
-      onShowNotice?.({ type: "error", title: "Access Error", message: msg });
+      const msg = err instanceof ApiRequestError ? err.message : "Coba muat ulang halaman.";
+      onShowNotice?.({ type: "error", title: "Data pasien ICU gagal dimuat", message: msg });
     } finally {
       setLoadingWorkspace(false);
     }
@@ -297,14 +304,14 @@ export default function IcuEarlyWarningWorkspace({
       });
       onShowNotice?.({
         type: "success",
-        title: "Prediction Complete",
-        message: `Calculated 6-12h risk: ${(res.risk_score * 100).toFixed(1)}% (${res.risk_tier} Tier).`,
+        title: "Risiko selesai dihitung",
+        message: `Risiko sepsis 6–12 jam ke depan: ${riskTier(res.risk_tier).label.toLowerCase()}.`,
       });
       await loadStayWorkspace(selectedStayId);
       await loadStays();
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : "Inference failed.";
-      onShowNotice?.({ type: "error", title: "Prediction Error", message: msg });
+      const msg = err instanceof ApiRequestError ? err.message : "Coba lagi.";
+      onShowNotice?.({ type: "error", title: "Risiko gagal dihitung", message: msg });
     } finally {
       setPredicting(false);
     }
@@ -321,16 +328,16 @@ export default function IcuEarlyWarningWorkspace({
       });
       onShowNotice?.({
         type: "success",
-        title: "Alert Acknowledged",
-        message: "Clinician note recorded with permanent audit timestamp.",
+        title: "Peringatan sudah ditindaklanjuti",
+        message: "Catatan Anda tersimpan beserta waktunya.",
       });
       setAcknowledgingAlertId(null);
       setAckNotes("");
       await loadStayWorkspace(selectedStayId);
       await loadStays();
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : "Failed to acknowledge alert.";
-      onShowNotice?.({ type: "error", title: "Acknowledgement Error", message: msg });
+      const msg = err instanceof ApiRequestError ? err.message : "Coba lagi.";
+      onShowNotice?.({ type: "error", title: "Catatan gagal disimpan", message: msg });
     } finally {
       setSubmittingAck(false);
     }
@@ -398,6 +405,11 @@ export default function IcuEarlyWarningWorkspace({
       .sort((a, b) => (Number(a?.iculos_hour) || 0) - (Number(b?.iculos_hour) || 0));
   }, [observations, selectedVitalTab]);
 
+  const vitalReadings = useMemo(() => latestVitals(observations), [observations]);
+  const abnormalVitals = vitalReadings.filter((v) => v.level !== "normal");
+  const aiConflict = aiDisagreesWithVitals(latestPrediction?.risk_tier, vitalReadings);
+  const selectedVital = VITALS[selectedVitalTab];
+
   // Safe time formatting helper
   const formatAlertTime = (t?: string | null) => {
     if (!t) return "—";
@@ -410,58 +422,42 @@ export default function IcuEarlyWarningWorkspace({
   };
 
   // Risk Tier Styling
-  const getTierBadge = (tier: string) => {
-    switch (tier) {
-      case "CRITICAL":
-        return "bg-rose-100 text-rose-800 border-rose-300 animate-pulse";
-      case "HIGH":
-        return "bg-amber-100 text-amber-800 border-amber-300";
-      case "MODERATE":
-        return "bg-yellow-100 text-yellow-800 border-yellow-300";
-      case "LOW":
-        return "bg-emerald-100 text-emerald-800 border-emerald-300";
-      default:
-        return "bg-slate-100 text-slate-700 border-slate-300";
-    }
-  };
+  const getTierBadge = (tier: string) => TONE_BADGE[riskTier(tier).tone];
 
   return (
     <div className="space-y-6">
-      {/* Top Clinical Governance Notice */}
-      <div className="bg-sky-50 border border-sky-200 rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-sky-600 text-white rounded-md">
-            <Activity className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="font-bold text-sky-950 flex items-center gap-2">
-              ICU Early Warning & Sepsis Deterioration System
-              <span className="text-xs bg-sky-200 text-sky-800 font-semibold px-2 py-0.5 rounded">
-                RESEARCH PREVIEW • 6–12h HORIZON
-              </span>
-            </h2>
-            <p className="text-sky-800 text-xs mt-0.5">
-              Multivariate time-series inference using PhysioNet 2019 Sepsis-3 definitions. Auxiliary decision-support only; not cleared for autonomous intervention.
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Pantauan ICU</h1>
+          <p className="max-w-2xl text-sm text-slate-700">
+            Memperkirakan risiko <Term id="sepsis">sepsis</Term> dalam 6–12 jam ke depan dari tanda
+            vital dan hasil laboratorium. Alat bantu, bukan pengganti pemeriksaan langsung.
+          </p>
+          <Technical>
+            <p className="mt-1 font-mono text-xs text-slate-500">
+              RESEARCH PREVIEW • 6–12h HORIZON • PhysioNet 2019 Sepsis-3
             </p>
-          </div>
+          </Technical>
         </div>
         <div className="flex items-center gap-2 self-end sm:self-auto">
           {activeModel && (
+            <Technical>
             <button
               onClick={() => setShowModelModal(true)}
-              className="text-xs bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition shadow-sm"
+              className="text-sm bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-md font-medium flex items-center gap-1.5 transition shadow-sm"
               aria-label="View Model Metrics & Provenance"
             >
               <Info className="h-3.5 w-3.5 text-sky-600" />
-              Model Metrics (AUROC: {typeof activeModel.auroc === "number" ? activeModel.auroc.toFixed(3) : "—"})
+              Ukuran kinerja model (AUROC: {typeof activeModel.auroc === "number" ? activeModel.auroc.toFixed(3) : "—"})
             </button>
+            </Technical>
           )}
           <button
             onClick={() => loadStayWorkspace(selectedStayId)}
             disabled={loadingWorkspace}
-            className="text-xs bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-md transition shadow-sm flex items-center gap-1"
-            title="Refresh Data"
-            aria-label="Refresh Workspace"
+            className="text-sm bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-md transition shadow-sm flex items-center gap-1"
+            title="Muat ulang data"
+            aria-label="Muat ulang data"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingWorkspace ? "animate-spin" : ""}`} />
           </button>
@@ -472,111 +468,118 @@ export default function IcuEarlyWarningWorkspace({
       <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-sm">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 w-full sm:w-auto">
-            <label htmlFor="icu-stay-select" className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Active ICU Patient:
+            <label htmlFor="icu-stay-select" className="shrink-0 text-sm font-semibold text-slate-700">
+              Pasien:
             </label>
             <select
               id="icu-stay-select"
               value={selectedStayId}
               onChange={(e) => setSelectedStayId(e.target.value)}
               disabled={loadingStays}
-              className="flex-1 sm:w-80 text-sm font-medium border border-slate-300 rounded-md px-3 py-1.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
+              className="min-w-0 flex-1 sm:w-96 text-sm font-medium border border-slate-300 rounded-md px-3 py-1.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-600"
             >
               {(stays || []).map((s) => (
                 <option key={s.stay_id} value={s.stay_id}>
-                  {s.patient_name} — {s.icu_unit} ({s.bed_number}) [{s.acuity_status}]
+                  {s.patient_name}, {s.icu_unit} {s.bed_number} ({acuity(s.acuity_status).label})
                 </option>
               ))}
             </select>
           </div>
 
           {activeStay && (
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
               <span className="font-mono bg-slate-100 px-2 py-1 rounded border border-slate-200">
-                MRN: {activePatient?.mrn || activeStay.mrn}
+                {activePatient?.mrn || activeStay.mrn}
               </span>
               <span className="bg-slate-100 px-2 py-1 rounded border border-slate-200">
-                Unit: <strong className="text-slate-800">{activeStay.icu_unit}</strong> ({activeStay.bed_number})
+                Ruang: <strong className="text-slate-800">{activeStay.icu_unit}</strong> ({activeStay.bed_number})
               </span>
               <span className="bg-slate-100 px-2 py-1 rounded border border-slate-200">
-                ICU LOS: <strong className="text-slate-800">{activeStay.iculos_hours}h</strong>
+                Sudah dirawat: <strong className="text-slate-800">{activeStay.iculos_hours} jam</strong>
               </span>
               <span
-                className={`font-semibold px-2.5 py-1 rounded border ${getTierBadge(
-                  latestPrediction?.risk_tier || activeStay.acuity_status
-                )}`}
+                className={`font-semibold px-2.5 py-1 rounded border ${TONE_BADGE[acuity(activeStay.acuity_status).tone]}`}
               >
-                {latestPrediction ? `${latestPrediction.risk_tier} RISK` : activeStay.acuity_status}
+                Status perawatan: {acuity(activeStay.acuity_status).label}
               </span>
             </div>
           )}
         </div>
       </div>
 
+      {aiConflict && latestPrediction && (
+        <div role="alert" className="flex gap-3 rounded-lg border-2 border-rose-600 bg-rose-50 p-4 text-rose-950">
+          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" />
+          <div>
+            <p className="text-sm font-bold">Jangan andalkan skor AI untuk pasien ini</p>
+            <p className="mt-1 text-sm leading-relaxed">
+              AI menilai risikonya {riskTier(latestPrediction.risk_tier).label.toLowerCase()}, tetapi{" "}
+              {abnormalVitals.length} tanda vital berada di luar rentang normal:{" "}
+              {abnormalVitals.map((v) => v.info.name.toLowerCase()).join(", ")}. Periksa pasien secara langsung.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Main Workspace 2-Column Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Longitudinal Vitals & Observations (7 Cols) */}
         <div className="lg:col-span-7 space-y-6">
+          <VitalsCheck
+            readings={vitalReadings}
+            selected={selectedVitalTab}
+            onSelect={setSelectedVitalTab}
+          />
+
           {/* Longitudinal Vital Trends Card */}
           <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-sky-600" />
-                  Longitudinal Observations & Temporal Trends
+                <h3 className="text-sm font-bold text-slate-900">
+                  Grafik {selectedVital?.name.toLowerCase() ?? selectedVitalTab}
                 </h3>
-                <p className="text-xs text-slate-500">Hourly chart measurements strictly backward-looking from ICU Hour {activeStay?.iculos_hours || 1}</p>
-              </div>
-
-              {/* Vital Selector Tabs */}
-              <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-md">
-                {["HR", "MAP", "SBP", "Resp", "Temp", "Lactate", "WBC"].map((v) => (
-                  <button
-                    key={v}
-                    onClick={() => setSelectedVitalTab(v)}
-                    className={`text-xs px-2.5 py-1 rounded font-medium transition ${
-                      selectedVitalTab === v
-                        ? "bg-white text-sky-700 shadow-xs font-bold"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    {v}
-                  </button>
-                ))}
+                <p className="text-sm text-slate-600">
+                  {selectedVital?.meaning}. Area hijau adalah rentang normal ({normalRange(selectedVitalTab)}).
+                </p>
               </div>
             </div>
 
             {/* Simple SVG Chart of Hourly Trends */}
             <div className="pt-4 pb-2">
               {filteredObservations.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-400 bg-slate-50 rounded-md border border-dashed border-slate-200">
-                  No {selectedVitalTab} records available in current observation window.
+                <div className="text-center py-10 text-sm text-slate-400 bg-slate-50 rounded-md border border-dashed border-slate-200">
+                  Belum ada data {selectedVital?.name.toLowerCase() ?? selectedVitalTab} untuk pasien ini.
                 </div>
               ) : (
                 <div>
-                  <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
+                  <div className="flex items-center justify-between text-sm text-slate-500 mb-2">
                     <span>
-                      Metric: <strong>{selectedVitalTab}</strong> ({filteredObservations[0]?.value_unit || ""})
+                      Satuan: {selectedVital?.unit ?? filteredObservations[0]?.value_unit}
                     </span>
                     <span>
-                      Latest: <strong className="text-slate-900">{filteredObservations[filteredObservations.length - 1]?.valuenum ?? "—"}</strong> {filteredObservations[0]?.value_unit || ""}
+                      Terakhir: <strong className="text-slate-900">{filteredObservations[filteredObservations.length - 1]?.valuenum ?? "—"}</strong>
                     </span>
                   </div>
 
                   {/* SVG Line Sparkline */}
                   <div className="h-44 w-full bg-slate-50 rounded-md p-3 border border-slate-200 flex flex-col justify-between relative overflow-hidden">
-                    <svg className="w-full h-32 overflow-visible" viewBox="0 0 400 100" preserveAspectRatio="none">
-                      {/* Grid Lines */}
-                      <line x1="0" y1="20" x2="400" y2="20" stroke="#e2e8f0" strokeDasharray="3,3" />
-                      <line x1="0" y1="50" x2="400" y2="50" stroke="#e2e8f0" strokeDasharray="3,3" />
-                      <line x1="0" y1="80" x2="400" y2="80" stroke="#e2e8f0" strokeDasharray="3,3" />
+                    <svg className="w-full h-32" viewBox="0 0 400 100" preserveAspectRatio="none" role="img" aria-label={`Grafik ${selectedVital?.name ?? selectedVitalTab} tiap jam`}>
 
                       {/* Points Calculation */}
                       {(() => {
                         const vals = filteredObservations.map((o) => Number(o?.valuenum ?? 0)).filter((v) => !isNaN(v));
-                        const min = vals.length > 0 ? Math.min(...vals) * 0.95 : 0;
-                        const max = vals.length > 0 ? Math.max(...vals) * 1.05 : 100;
-                        const range = max > min ? max - min : 1;
+                        // Batas normal ikut masuk skala supaya area hijau selalu terlihat.
+                        const limits = [selectedVital?.low, selectedVital?.high].filter(
+                          (v): v is number => v !== undefined
+                        );
+                        const scale = [...vals, ...limits];
+                        const pad = (Math.max(...scale) - Math.min(...scale)) * 0.1 || 1;
+                        const min = Math.min(...scale) - pad;
+                        const max = Math.max(...scale) + pad;
+                        const range = max - min;
+                        const toY = (v: number) => 90 - ((v - min) / range) * 80;
+                        const bandTop = selectedVital?.high !== undefined ? toY(selectedVital.high) : 0;
+                        const bandBottom = selectedVital?.low !== undefined ? toY(selectedVital.low) : 100;
                         const n = filteredObservations.length;
                         const points = filteredObservations.map((o, idx) => {
                           const v = Number(o?.valuenum ?? 0);
@@ -586,9 +589,13 @@ export default function IcuEarlyWarningWorkspace({
                         });
                         return (
                           <>
+                            {limits.length > 0 && (
+                              <rect x="0" y={bandTop} width="400" height={bandBottom - bandTop} fill="#d1fae5" />
+                            )}
                             <polyline
                               fill="none"
-                              stroke="#0284c7"
+                              stroke="#0369a1"
+                              vectorEffect="non-scaling-stroke"
                               strokeWidth="2.5"
                               strokeLinecap="round"
                               strokeLinejoin="round"
@@ -599,42 +606,49 @@ export default function IcuEarlyWarningWorkspace({
                               const x = n > 1 ? (idx / (n - 1)) * 380 + 10 : 200;
                               const y = 90 - ((v - min) / range) * 80;
                               return (
-                                <circle
+                                // Garis nol-panjang berujung bulat: tetap bundar walau grafik melar.
+                                <line
                                   key={idx}
-                                  cx={x}
-                                  cy={isNaN(y) ? 50 : y}
-                                  r="3"
-                                  className="fill-sky-700 hover:fill-rose-600 transition"
-                                />
+                                  x1={x}
+                                  y1={isNaN(y) ? 50 : y}
+                                  x2={x}
+                                  y2={isNaN(y) ? 50 : y}
+                                  stroke="#075985"
+                                  strokeWidth="7"
+                                  strokeLinecap="round"
+                                  vectorEffect="non-scaling-stroke"
+                                >
+                                  <title>{`Jam ke-${o.iculos_hour}: ${v}`}</title>
+                                </line>
                               );
                             })}
                           </>
                         );
                       })()}
                     </svg>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-200 pt-1">
-                      <span>Hour {filteredObservations[0]?.iculos_hour ?? 1}</span>
-                      <span>Trend over ICU Stay</span>
-                      <span>Hour {filteredObservations[filteredObservations.length - 1]?.iculos_hour ?? 1}</span>
+                    <div className="flex items-center justify-between text-xs text-slate-600 border-t border-slate-200 pt-1">
+                      <span>Jam ke-{filteredObservations[0]?.iculos_hour ?? 1}</span>
+                      <span>Lama perawatan</span>
+                      <span>Jam ke-{filteredObservations[filteredObservations.length - 1]?.iculos_hour ?? 1}</span>
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Recent Observations Mini Table */}
+            <Technical>
             <div className="mt-4 pt-4 border-t border-slate-100">
-              <h4 className="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                Recent Hourly Vital Signs Log
+              <h4 className="text-sm font-semibold text-slate-700 mb-2">
+                Catatan pengukuran terbaru
               </h4>
               <div className="overflow-x-auto max-h-48 overflow-y-auto rounded border border-slate-200">
-                <table className="w-full text-xs text-left">
+                <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0">
                     <tr>
-                      <th className="px-3 py-1.5">ICU Hour</th>
-                      <th className="px-3 py-1.5">Variable</th>
-                      <th className="px-3 py-1.5">Value</th>
-                      <th className="px-3 py-1.5">Unit</th>
+                      <th className="px-3 py-1.5">Jam ke-</th>
+                      <th className="px-3 py-1.5">Pengukuran</th>
+                      <th className="px-3 py-1.5">Nilai</th>
+                      <th className="px-3 py-1.5">Satuan</th>
                       <th className="px-3 py-1.5">LOINC</th>
                     </tr>
                   </thead>
@@ -652,6 +666,7 @@ export default function IcuEarlyWarningWorkspace({
                 </table>
               </div>
             </div>
+            </Technical>
           </div>
 
           {/* Active Deterioration Alerts & Clinical Review Card */}
@@ -659,24 +674,24 @@ export default function IcuEarlyWarningWorkspace({
             <h3 className="text-sm font-bold text-slate-900 flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 text-rose-600" />
-                Deterioration Alerts & Clinical Acknowledgement
+                Peringatan
               </span>
-              <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
-                {(alerts || []).length} Total Alerts
+              <span className="text-sm bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono">
+                {(alerts || []).length} peringatan
               </span>
             </h3>
 
             <div className="mt-3 space-y-3">
               {(alerts || []).length === 0 ? (
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-800 flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
-                  No active or unacknowledged clinical deterioration alerts for this stay.
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-md text-sm text-slate-700 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-slate-500 flex-shrink-0" />
+                  Tidak ada peringatan untuk pasien ini.
                 </div>
               ) : (
                 (alerts || []).map((al) => (
                   <div
                     key={al.id || Math.random()}
-                    className={`p-3.5 rounded-lg border text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                    className={`p-3.5 rounded-lg border text-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
                       al.status === "TRIGGERED"
                         ? "bg-rose-50/80 border-rose-300 text-rose-950"
                         : "bg-slate-50 border-slate-200 text-slate-700"
@@ -684,23 +699,23 @@ export default function IcuEarlyWarningWorkspace({
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className={`font-bold px-2 py-0.5 rounded border text-[11px] ${getTierBadge(al.risk_tier || "MODERATE")}`}>
-                          {al.risk_tier || "ALERT"} DETERIORATION ALERT
+                        <span className={`font-bold px-2 py-0.5 rounded border text-xs ${getTierBadge(al.risk_tier || "MODERATE")}`}>
+                          Risiko {riskTier(al.risk_tier).label.toLowerCase()}
                         </span>
-                        <span className="text-slate-500 text-[11px]">
-                          Score: <strong>{((Number(al.risk_score) || 0) * 100).toFixed(1)}%</strong>
+                        <span className="text-slate-500 text-xs">
+                          Skor: <strong>{((Number(al.risk_score) || 0) * 100).toFixed(1)}%</strong>
                         </span>
-                        <span className="text-slate-400 text-[11px]">
-                          Time: {formatAlertTime(al.alert_time)}
+                        <span className="text-slate-400 text-xs">
+                          Pukul {formatAlertTime(al.alert_time)}
                         </span>
                       </div>
-                      <p className="text-[12px] text-slate-700">
-                        Target Horizon: <strong>6 to 12 Hours Lead Time</strong>. Elevated risk of septic organ dysfunction.
+                      <p className="text-xs text-slate-700">
+                        Ada tanda awal sepsis untuk 6–12 jam ke depan. Periksa pasien, lalu catat tindakannya.
                       </p>
                       {al.acknowledged_by && (
-                        <p className="text-[11px] text-emerald-700 flex items-center gap-1 font-medium">
+                        <p className="text-xs text-emerald-700 flex items-center gap-1 font-medium">
                           <CheckCircle2 className="h-3 w-3" />
-                          Acknowledged by {al.acknowledged_by}: &quot;{al.acknowledgement_notes}&quot;
+                          Ditindaklanjuti oleh {al.acknowledged_by}: &quot;{al.acknowledgement_notes}&quot;
                         </p>
                       )}
                     </div>
@@ -709,12 +724,12 @@ export default function IcuEarlyWarningWorkspace({
                       <button
                         onClick={() => {
                           setAcknowledgingAlertId(al.id);
-                          setAckNotes("Attending notified; ordered IV fluid bolus, repeat serum lactate, and blood cultures.");
+                          setAckNotes("");
                         }}
-                        className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs px-3 py-1.5 rounded-md transition shadow-sm whitespace-nowrap self-end sm:self-auto flex items-center gap-1"
+                        className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm px-3 py-1.5 rounded-md transition shadow-sm whitespace-nowrap self-end sm:self-auto flex items-center gap-1"
                       >
                         <UserCheck className="h-3.5 w-3.5" />
-                        Acknowledge & Sign
+                        Catat tindakan
                       </button>
                     )}
                   </div>
@@ -730,65 +745,84 @@ export default function IcuEarlyWarningWorkspace({
           <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Zap className="h-4 w-4 text-amber-500" />
-                6–12h Sepsis Deterioration Risk
+                <Zap aria-hidden className="h-4 w-4 text-sky-700" />
+                Risiko sepsis 6–12 jam ke depan
               </h3>
               <button
                 onClick={handleTriggerPrediction}
                 disabled={predicting || user?.role === "readonly"}
-                className="text-xs bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-md font-medium transition shadow-xs flex items-center gap-1.5"
-                title="Execute LightGBM tree inference"
+                className="text-sm bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-md font-medium transition shadow-xs flex items-center gap-1.5"
+                title="Hitung ulang dengan data terbaru"
               >
                 <RefreshCw className={`h-3 w-3 ${predicting ? "animate-spin" : ""}`} />
-                {predicting ? "Estimating..." : "Run Risk Evaluation"}
+                {predicting ? "Menghitung…" : "Hitung ulang risiko"}
               </button>
             </div>
 
             {/* Risk Gauge & Probability Bar */}
             {latestPrediction ? (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs text-slate-500">Calculated Probability:</span>
-                    <div className="text-3xl font-extrabold text-slate-900">
-                      {((Number(latestPrediction.risk_score) || 0) * 100).toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs text-slate-500">Stratified Tier:</span>
-                    <div className="mt-0.5">
-                      <span className={`text-xs font-bold px-2.5 py-1 rounded border ${getTierBadge(latestPrediction.risk_tier || "LOW")}`}>
-                        {latestPrediction.risk_tier || "LOW"} RISK
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                {(() => {
+                  const score = Number(latestPrediction.risk_score) || 0;
+                  const insufficient = latestPrediction.risk_tier === "INSUFFICIENT_DATA";
+                  if (insufficient) {
+                    return (
+                      <p className="rounded-lg border border-slate-300 bg-slate-50 p-4 text-sm text-slate-800">
+                        <strong>Data belum cukup.</strong> Tambahkan pengukuran tanda vital sebelum
+                        menghitung risiko. Ini bukan berarti risikonya rendah.
+                      </p>
+                    );
+                  }
+                  const above = score >= activeThresholdValue;
+                  // Batas waspada sangat kecil (±2%), jadi skala bar dibuat relatif terhadap
+                  // batas itu: batas selalu di tengah, ujung kanan = 2x batas atau lebih.
+                  const position = Math.min(100, (score / (activeThresholdValue * 2)) * 100);
+                  return (
+                    <>
+                      <div>
+                        <p>
+                          <span className={`inline-block rounded border px-3 py-1 text-lg font-bold ${aiConflict ? TONE_BADGE.neutral : getTierBadge(latestPrediction.risk_tier)}`}>
+                            {riskTier(latestPrediction.risk_tier).label}
+                          </span>
+                        </p>
+                        <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                          Menurut AI, {outOfThousand(score)} pasien dengan data serupa akan mengalami
+                          sepsis. Skor ini <strong>{above ? "melewati" : "di bawah"}</strong>{" "}
+                          <Term id="threshold">batas waspada</Term>.
+                          {aiConflict && (
+                            <strong className="text-rose-800"> Skor ini tidak sejalan dengan kondisi pasien.</strong>
+                          )}
+                        </p>
+                      </div>
+                      <div>
+                        <div className="relative h-3 w-full rounded-full bg-slate-200">
+                          <div
+                            className={`h-full rounded-full ${above ? "bg-rose-600" : "bg-sky-700"}`}
+                            style={{ width: `${Math.max(2, position)}%` }}
+                          />
+                          <div aria-hidden className="absolute -top-1 left-1/2 h-5 w-0.5 bg-slate-900" />
+                        </div>
+                        <div className="mt-1.5 grid grid-cols-3 text-xs text-slate-600">
+                          <span>Skor: {(score * 100).toFixed(1)}%</span>
+                          <span className="text-center font-semibold text-slate-900">
+                            Batas: {(activeThresholdValue * 100).toFixed(1)}%
+                          </span>
+                          <span className="text-right">Jauh di atas batas</span>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
 
-                {/* Probability Bar */}
-                <div className="space-y-1">
-                  <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden flex">
-                    <div
-                      className={`h-full transition-all duration-500 ${
-                        latestPrediction.risk_tier === "CRITICAL"
-                          ? "bg-rose-500"
-                          : latestPrediction.risk_tier === "HIGH"
-                          ? "bg-amber-500"
-                          : latestPrediction.risk_tier === "MODERATE"
-                          ? "bg-yellow-400"
-                          : "bg-emerald-500"
-                      }`}
-                      style={{ width: `${Math.min(100, Math.max(5, (Number(latestPrediction.risk_score) || 0) * 100))}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[11px] text-slate-400">
-                    <span>0.0%</span>
-                    <span className="font-semibold text-slate-600">Threshold: {(activeThresholdValue * 100).toFixed(1)}%</span>
-                    <span>100.0%</span>
-                  </div>
-                </div>
+                {latestPrediction.data_quality_status !== "ADEQUATE" && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    Sebagian data kosong atau sudah lama, jadi skor ini kurang bisa diandalkan.
+                  </p>
+                )}
 
+                <Technical>
                 {/* Calibration & Monotonic Clinical Guard Telemetry Badges */}
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   {icuCalibrationMethod !== "NONE_UNCALIBRATED" && icuEceScore !== null ? (
                     <span className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-900">
                       Terkalibrasi Empiris (ECE = {icuEceScore.toFixed(4)}) • {icuCalibrationMethod}
@@ -812,21 +846,21 @@ export default function IcuEarlyWarningWorkspace({
                       : "Monotonic Clinical Guard: INACTIVE"}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Clinical polarity guard: <strong>Lactate ↑</strong>, <strong>Shock Index ↑</strong>, <strong>MAP ↓</strong> strictly constrained against clinical polarity inversion.
                 </p>
 
                 {/* Horizon & Freshness Badges */}
-                <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                <div className="grid grid-cols-2 gap-2 pt-1 text-sm">
                   <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
-                    <span className="text-slate-500 block text-[11px]">Warning Horizon:</span>
+                    <span className="text-slate-500 block text-xs">Jangka perkiraan:</span>
                     <strong className="text-slate-800 flex items-center gap-1 mt-0.5">
                       <Clock className="h-3 w-3 text-sky-600" />
-                      6 to 12 Hours
+                      6–12 jam
                     </strong>
                   </div>
                   <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
-                    <span className="text-slate-500 block text-[11px]">Data Quality:</span>
+                    <span className="text-slate-500 block text-xs">Kualitas data:</span>
                     <strong className="text-slate-800 flex items-center gap-1 mt-0.5">
                       <Shield className="h-3 w-3 text-emerald-600" />
                       {latestPrediction.data_quality_status || "ADEQUATE"}
@@ -840,25 +874,29 @@ export default function IcuEarlyWarningWorkspace({
                   calibrationMethod={icuCalibrationMethod}
                   eceScore={icuEceScore}
                 />
+                </Technical>
               </div>
             ) : (
-              <div className="text-center py-8 text-xs text-slate-400">
-                No prediction recorded yet. Click &quot;Run Risk Evaluation&quot; to compute.
+              <div className="text-center py-8 text-sm text-slate-400">
+                Risiko belum dihitung. Tekan &quot;Hitung ulang risiko&quot;.
               </div>
             )}
           </div>
 
           {/* Explainable AI (SHAP Feature Attributions) */}
           <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Sliders className="h-4 w-4 text-indigo-600" />
-                SHAP Feature Attributions
+                <Term id="shap">Alasan di balik skor</Term>
+                <Technical>
+                  <span className="text-xs font-normal text-slate-500">SHAP Feature Attributions</span>
+                </Technical>
               </h3>
+              <Technical>
               <div className="flex items-center gap-1.5">
                 <span
                   title="Monotonic LightGBM constraints enforce Lactate ↑, Shock Index ↑, MAP ↓ against clinical polarity inversion"
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
                     icuMonotoneActive
                       ? "bg-teal-50 text-teal-800 border-teal-200"
                       : "bg-slate-100 text-slate-600 border-slate-200"
@@ -866,70 +904,25 @@ export default function IcuEarlyWarningWorkspace({
                 >
                   {icuMonotoneActive ? "Monotonic Clinical Guard: ACTIVE" : "Monotonic Clinical Guard: INACTIVE"}
                 </span>
-                <span className="text-[11px] bg-indigo-50 text-indigo-700 font-medium px-2 py-0.5 rounded border border-indigo-200">
+                <span className="text-xs bg-indigo-50 text-indigo-700 font-medium px-2 py-0.5 rounded border border-indigo-200">
                   TreeExplainer Local
                 </span>
               </div>
+              </Technical>
             </div>
 
-            {/* Plain-Language SHAP Summary Box */}
-            {latestPrediction && (parsedShapItems || []).length > 0 && (() => {
-              const incItems = parsedShapItems.filter((x) => x.direction === "INCREASES_RISK");
-              const decItems = parsedShapItems.filter((x) => x.direction === "DECREASES_RISK");
-              const topDrivers = incItems.slice(0, 2).map((x) => x.display_name || x.feature);
-              const topBuffers = decItems.slice(0, 1).map((x) => x.display_name || x.feature);
-              return (
-                <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-xs space-y-1.5">
-                  <p className="font-bold text-indigo-950">
-                    Mengapa AI Memberi Status Risiko {latestPrediction.risk_tier}?
-                  </p>
-                  <p className="text-slate-700 leading-relaxed">
-                    Skor risiko pasien saat ini{" "}
-                    <strong>{((Number(latestPrediction.risk_score) || 0) * 100).toFixed(1)}%</strong>{" "}
-                    (ambang waspada{" "}
-                    <strong>
-                      {(
-                        Number(
-                          latestPrediction.calibrated_threshold ??
-                            latestPrediction.decision_threshold ??
-                            0.02
-                        ) * 100
-                      ).toFixed(1)}
-                      %
-                    </strong>).{" "}
-                    {topDrivers.length > 0 ? (
-                      <>
-                        Faktor utama yang <strong className="text-rose-700">mendorong naik risiko (Merah)</strong>:{" "}
-                        <strong>{topDrivers.join(" & ")}</strong>.{" "}
-                      </>
-                    ) : (
-                      <>Tidak ada pemicu risiko dominan saat ini. </>
-                    )}
-                    {topBuffers.length > 0 ? (
-                      <>
-                        Faktor yang <strong className="text-emerald-700">membantu menahan risiko (Hijau)</strong>:{" "}
-                        <strong>{topBuffers[0]}</strong>.
-                      </>
-                    ) : null}
-                  </p>
-                  <div className="flex items-center gap-3 text-[11px] pt-0.5 text-slate-600">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                      Merah = Menaikkan Risiko ({incItems.length})
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                      Hijau = Menahan Risiko ({decItems.length})
-                    </span>
-                  </div>
-                </div>
-              );
-            })()}
+            {parsedShapItems.length > 0 && (
+              <p className="text-sm leading-relaxed text-slate-700">
+                Hal yang paling memengaruhi hitungan AI. <strong className="text-rose-700">Merah</strong>{" "}
+                menaikkan skor risiko, <strong className="text-emerald-700">hijau</strong> menurunkannya.
+                Makin panjang garisnya, makin besar pengaruhnya.
+              </p>
+            )}
 
             <div className="space-y-3">
               {(parsedShapItems || []).length === 0 ? (
-                <div className="text-center py-6 text-xs text-slate-400">
-                  Run a risk evaluation to inspect SHAP attributions.
+                <div className="text-center py-6 text-sm text-slate-400">
+                  Hitung risiko dulu untuk melihat alasannya.
                 </div>
               ) : (() => {
                 const topSlice = (parsedShapItems || []).slice(0, 6);
@@ -938,62 +931,54 @@ export default function IcuEarlyWarningWorkspace({
                   0.05
                 );
                 const getNormalHint = (featName: string): string => {
-                  const f = featName.toLowerCase();
-                  if (f.includes("lactate")) return "Normal: < 2.0 mmol/L";
-                  if (f.includes("shock")) return "Normal: 0.5 – 0.7";
-                  if (f.includes("pulse_pressure")) return "Normal: 40 – 60 mmHg";
-                  if (f.includes("map")) return "Normal: >= 65 mmHg";
-                  if (f.includes("sbp")) return "Normal: 95 – 120 mmHg";
-                  if (f.includes("hr")) return "Normal: 60 – 100 bpm";
-                  if (f.includes("resp")) return "Normal: 12 – 20 /mnt";
-                  if (f.includes("temp")) return "Normal: 36.5 – 37.5°C";
-                  if (f.includes("wbc")) return "Normal: 4.5 – 11.0";
-                  if (f.includes("o2sat")) return "Normal: >= 95%";
-                  return "";
+                  const base = featName.split("_")[0];
+                  // Hanya nilai terukur yang bisa dibandingkan dengan rentang normal.
+                  const comparable = /_(latest|roll_(mean|min|max)_6h)$/.test(featName);
+                  return comparable && VITALS[base] ? `normal ${normalRange(base)}` : "";
                 };
                 return topSlice.map((item, idx) => {
-                  const isPositive = item?.direction === "INCREASES_RISK";
+                  const isPositive = item?.direction === "INCREASES_RISK" || Number(item?.shap_value || 0) > 0;
                   const sVal = Number(item?.shap_value || 0);
                   const cVal = Number(item?.current_value || 0);
                   const barPct = Math.max(8, Math.min(100, (Math.abs(sVal) / maxAbs) * 100));
                   const normalHint = getNormalHint(item?.feature || "");
                   return (
                     <div key={idx} className="p-2.5 bg-slate-50 rounded-md border border-slate-200 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
                         <span className="font-semibold text-slate-800 flex items-center gap-1.5">
                           {isPositive ? (
                             <>
                               <ArrowUpRight className="h-3.5 w-3.5 text-rose-500" />
                               <span
-                                className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200"
+                                className="text-[11px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200"
                                 title="INCREASES_RISK"
                               >
-                                ↑ NAIKKAN RISIKO <span className="sr-only">INCREASES_RISK</span>
+                                ↑ Menaikkan <span className="sr-only">INCREASES_RISK</span>
                               </span>
                             </>
                           ) : (
                             <>
                               <ArrowDownRight className="h-3.5 w-3.5 text-emerald-500" />
                               <span
-                                className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200"
+                                className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200"
                                 title="DECREASES_RISK"
                               >
-                                ↓ TAHAN RISIKO <span className="sr-only">DECREASES_RISK</span>
+                                ↓ Menurunkan <span className="sr-only">DECREASES_RISK</span>
                               </span>
                             </>
                           )}
-                          {item?.display_name || item?.feature || "Feature"}
+                          {featureLabel(item?.feature || "", item?.display_name)}
                         </span>
-                        <span className="font-mono text-[11px] text-slate-600">
-                          Pasien: <strong>{cVal}</strong>{" "}
-                          {normalHint ? <span className="text-slate-400">({normalHint})</span> : null} |{" "}
-                          <strong className={isPositive ? "text-rose-600" : "text-emerald-600"}>
+                        <span className="font-mono text-xs text-slate-600">
+                          Nilai: <strong>{cVal}</strong>{" "}
+                          {normalHint ? <span className="text-slate-600">({normalHint})</span> : null}
+                          <Technical>{" "}|{" "}<strong className={isPositive ? "text-rose-600" : "text-emerald-600"}>
                             {Math.abs(sVal) < 0.0005
                               ? "0.000"
                               : sVal > 0
                                 ? `+${sVal.toFixed(3)}`
                                 : sVal.toFixed(3)}
-                          </strong>
+                          </strong></Technical>
                         </span>
                       </div>
 
@@ -1005,9 +990,11 @@ export default function IcuEarlyWarningWorkspace({
                         />
                       </div>
 
-                      <p className="text-[11px] text-slate-600 leading-snug">
-                        {item?.clinical_rationale || ""}
-                      </p>
+                      <Technical>
+                        <p className="text-xs text-slate-600 leading-snug">
+                          {item?.clinical_rationale || ""}
+                        </p>
+                      </Technical>
                     </div>
                   );
                 });
@@ -1016,29 +1003,32 @@ export default function IcuEarlyWarningWorkspace({
 
             {/* Actionable Follow-up Guidance */}
             {latestPrediction && (
-              <div className="p-3 bg-sky-50 border border-sky-200 rounded-md text-[11px] text-sky-950 space-y-1">
-                <p className="font-bold text-sky-900">
-                  Rekomendasi Tindakan Lanjutan (Decision Support):
-                </p>
-                {latestPrediction.risk_tier === "CRITICAL" || latestPrediction.risk_tier === "HIGH" ? (
+              <div className="p-3 bg-sky-50 border border-sky-200 rounded-md text-xs text-sky-950 space-y-1">
+                <p className="font-bold text-sky-900">Yang perlu dilakukan</p>
+                {aiConflict ? (
                   <ul className="list-disc pl-4 space-y-0.5">
-                    <li>Lakukan evaluasi klinis <em>bedside</em> segera (cek perfusi perifer, kesadaran/GCS, dan produksi urin).</li>
-                    <li>Periksa tren laboratorium penentu utama di grafik kiri (seperti serum Laktat serial, darah lengkap, &amp; kultur darah bila curiga infeksi).</li>
-                    <li>Klik <strong>&ldquo;Acknowledge &amp; Sign&rdquo;</strong> pada kartu peringatan bila rencana observasi atau resusitasi telah ditetapkan oleh dokter penanggung jawab.</li>
+                    <li>Periksa pasien secara langsung sekarang, walau skor AI rendah.</li>
+                    <li>Beri tahu dokter penanggung jawab tentang tanda vital yang tidak normal.</li>
+                  </ul>
+                ) : latestPrediction.risk_tier === "CRITICAL" || latestPrediction.risk_tier === "HIGH" ? (
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    <li>Periksa pasien secara langsung: kesadaran, kehangatan kulit, dan jumlah urine.</li>
+                    <li>Dokter menilai perlunya cek ulang laktat, darah lengkap, atau kultur darah.</li>
+                    <li>Bila ada peringatan, tekan <strong>Catat tindakan</strong> setelah ada rencana.</li>
                   </ul>
                 ) : (
                   <ul className="list-disc pl-4 space-y-0.5">
-                    <li>Kondisi relatif stabil; lanjutkan pemantauan tanda vital per jam secara rutin.</li>
-                    <li>Klik <strong>&ldquo;Run Risk Evaluation&rdquo;</strong> kembali apabila terdapat tren perubahan MAP, laju napas, atau hasil laktat terbaru.</li>
+                    <li>Lanjutkan pemantauan rutin. Skor rendah bukan jaminan pasien aman.</li>
+                    <li>Hitung ulang risiko bila tanda vital atau hasil laboratorium berubah.</li>
                   </ul>
                 )}
               </div>
             )}
 
-            <div className="p-3 bg-slate-100 rounded text-[11px] text-slate-500 border border-slate-200 flex items-start gap-2">
+            <div className="p-3 bg-slate-100 rounded text-xs text-slate-500 border border-slate-200 flex items-start gap-2">
               <Info className="h-3.5 w-3.5 text-slate-400 mt-0.5 flex-shrink-0" />
               <span>
-                <strong>Attribution Notice:</strong> SHAP values explain statistical tree contributions relative to the baseline ICU cohort, not direct medical causation.
+                Ini alasan hitungan AI, bukan penyebab penyakit.
               </span>
             </div>
           </div>
@@ -1047,27 +1037,27 @@ export default function IcuEarlyWarningWorkspace({
 
       {/* Alert Acknowledgement Modal */}
       {acknowledgingAlertId && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" aria-label="Jendela informasi" className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <ShieldAlert className="h-5 w-5 text-rose-600" />
-              Acknowledge Clinical Deterioration Alert
+              Catat tindakan untuk peringatan ini
             </h3>
-            <p className="text-xs text-slate-600">
-              Entering your review notes acknowledges that you have evaluated the 6-12h sepsis risk alert and formulated an appropriate clinical management plan.
+            <p className="text-sm text-slate-600">
+              Dengan menyimpan, Anda menyatakan sudah menilai pasien dan punya rencana tindakan.
             </p>
 
             <div className="space-y-1.5">
-              <label htmlFor="ack-notes-input" className="text-xs font-semibold text-slate-700">
-                Clinician Evaluation & Intervention Notes:
+              <label htmlFor="ack-notes-input" className="text-sm font-semibold text-slate-700">
+                Apa yang sudah dilakukan?
               </label>
               <textarea
                 id="ack-notes-input"
                 rows={3}
                 value={ackNotes}
                 onChange={(e) => setAckNotes(e.target.value)}
-                className="w-full text-xs border border-slate-300 rounded-md p-2.5 focus:outline-none focus:ring-2 focus:ring-sky-600 font-sans"
-                placeholder="Enter actions taken (e.g. bedside assessment, fluid bolus, blood cultures)..."
+                className="w-full text-sm border border-slate-300 rounded-md p-2.5 focus:outline-none focus:ring-2 focus:ring-sky-600 font-sans"
+                placeholder="Contoh: pasien diperiksa langsung, dokter jaga sudah diberi tahu"
               />
             </div>
 
@@ -1075,16 +1065,16 @@ export default function IcuEarlyWarningWorkspace({
               <button
                 onClick={() => setAcknowledgingAlertId(null)}
                 disabled={submittingAck}
-                className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md font-medium"
+                className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-md font-medium"
               >
-                Cancel
+                Batal
               </button>
               <button
                 onClick={handleAcknowledgeAlert}
                 disabled={submittingAck || !ackNotes.trim()}
-                className="px-4 py-1.5 text-xs bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-md font-semibold transition flex items-center gap-1.5"
+                className="px-4 py-1.5 text-sm bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-md font-semibold transition flex items-center gap-1.5"
               >
-                {submittingAck ? "Signing..." : "Confirm & Sign Off"}
+                {submittingAck ? "Menyimpan…" : "Simpan"}
               </button>
             </div>
           </div>
@@ -1093,8 +1083,8 @@ export default function IcuEarlyWarningWorkspace({
 
       {/* Model Metrics & Provenance Modal */}
       {showModelModal && activeModel && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-xl w-full p-6 space-y-4">
+        <div role="dialog" aria-modal="true" aria-label="Jendela informasi" className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Layers className="h-5 w-5 text-sky-600" />
@@ -1102,7 +1092,8 @@ export default function IcuEarlyWarningWorkspace({
               </h3>
               <button
                 onClick={() => setShowModelModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+                aria-label="Tutup"
+                className="text-slate-600 hover:text-slate-900 text-sm font-bold"
               >
                 ✕
               </button>
@@ -1114,7 +1105,7 @@ export default function IcuEarlyWarningWorkspace({
                   <button
                     key={m.model_id || Math.random()}
                     onClick={() => setActiveModel(m)}
-                    className={`text-xs px-3 py-1.5 rounded font-medium transition flex-1 ${
+                    className={`text-sm px-3 py-1.5 rounded font-medium transition flex-1 ${
                       activeModel?.model_id === m.model_id
                         ? "bg-white text-sky-800 shadow-xs font-bold border border-sky-200"
                         : "text-slate-600 hover:text-slate-900"
@@ -1126,7 +1117,7 @@ export default function IcuEarlyWarningWorkspace({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
                 <span className="text-slate-500 block">Model ID:</span>
                 <strong className="text-slate-800 font-mono">{activeModel.model_id || "—"}</strong>
@@ -1147,7 +1138,7 @@ export default function IcuEarlyWarningWorkspace({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               {activeModel.calibration_method &&
               activeModel.calibration_method !== "NONE_UNCALIBRATED" &&
               typeof activeModel.ece_score === "number" ? (
@@ -1186,33 +1177,33 @@ export default function IcuEarlyWarningWorkspace({
               }
             />
 
-            <h4 className="text-xs font-semibold text-slate-700 uppercase tracking-wider pt-2">
+            <h4 className="text-sm font-semibold text-slate-700 uppercase tracking-wider pt-2">
               Measured Metrics on Held-Out Test Set:
             </h4>
-            <div className="grid grid-cols-5 gap-2 text-center text-xs">
+            <div className="grid grid-cols-5 gap-2 text-center text-sm">
               <div className="bg-sky-50 border border-sky-200 p-2 rounded">
-                <span className="text-sky-700 block text-[10px]">AUROC</span>
+                <span className="text-sky-700 block text-[11px]">AUROC</span>
                 <strong className="text-sky-950 text-sm font-bold">{typeof activeModel.auroc === "number" ? activeModel.auroc.toFixed(4) : "—"}</strong>
               </div>
               <div className="bg-sky-50 border border-sky-200 p-2 rounded">
-                <span className="text-sky-700 block text-[10px]">AUPRC</span>
+                <span className="text-sky-700 block text-[11px]">AUPRC</span>
                 <strong className="text-sky-950 text-sm font-bold">{typeof activeModel.auprc === "number" ? activeModel.auprc.toFixed(4) : "—"}</strong>
               </div>
               <div className="bg-sky-50 border border-sky-200 p-2 rounded">
-                <span className="text-sky-700 block text-[10px]">Brier Score</span>
+                <span className="text-sky-700 block text-[11px]">Brier Score</span>
                 <strong className="text-sky-950 text-sm font-bold">{typeof activeModel.brier_score === "number" ? activeModel.brier_score.toFixed(4) : "—"}</strong>
               </div>
               <div className="bg-sky-50 border border-sky-200 p-2 rounded">
-                <span className="text-sky-700 block text-[10px]">Sensitivity</span>
+                <span className="text-sky-700 block text-[11px]">Sensitivity</span>
                 <strong className="text-sky-950 text-sm font-bold">{typeof activeModel.sensitivity === "number" ? (activeModel.sensitivity * 100).toFixed(1) + "%" : "—"}</strong>
               </div>
               <div className="bg-sky-50 border border-sky-200 p-2 rounded">
-                <span className="text-sky-700 block text-[10px]">Specificity</span>
+                <span className="text-sky-700 block text-[11px]">Specificity</span>
                 <strong className="text-sky-950 text-sm font-bold">{typeof activeModel.specificity === "number" ? (activeModel.specificity * 100).toFixed(1) + "%" : "—"}</strong>
               </div>
             </div>
 
-            <div className="text-[11px] text-slate-500 bg-slate-50 p-3 rounded border border-slate-200 leading-relaxed">
+            <div className="text-xs text-slate-500 bg-slate-50 p-3 rounded border border-slate-200 leading-relaxed">
               {(() => {
                 let parsedMeta: Record<string, unknown> = {};
                 try {
@@ -1244,9 +1235,9 @@ export default function IcuEarlyWarningWorkspace({
             <div className="flex justify-end pt-2">
               <button
                 onClick={() => setShowModelModal(false)}
-                className="px-4 py-1.5 text-xs bg-slate-800 text-white rounded-md font-semibold hover:bg-slate-900"
+                className="px-4 py-1.5 text-sm bg-slate-800 text-white rounded-md font-semibold hover:bg-slate-900"
               >
-                Close
+                Tutup
               </button>
             </div>
           </div>

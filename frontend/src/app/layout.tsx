@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OmniMed Insight (XAI) — Multimodal Clinical Decision Support",
+  title: "OmniMed Insight: AI medis yang menjelaskan alasannya",
   description:
-    "Explainable Medical Imaging (Grad-CAM), Evidence-Grounded Report Drafting, FHIR R4 Interoperability, and RBAC Security Platform.",
+    "Alat bantu belajar dan riset: AI menandai bagian gambar medis yang ia perhatikan dan memperkirakan risiko sepsis di ICU. Bukan alat diagnosis.",
 };
 
 export default function RootLayout({
@@ -13,7 +13,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="id">
       <head>
         <script
           dangerouslySetInnerHTML={{
