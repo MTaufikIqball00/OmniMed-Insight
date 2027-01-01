@@ -404,6 +404,8 @@ export interface IcuShapItem {
   shap_value: number;
   direction: "INCREASES_RISK" | "DECREASES_RISK" | "NEUTRAL";
   clinical_rationale: string;
+  /** false: nilai pengisi dari data latih, bukan hasil pemeriksaan pasien. */
+  measured?: boolean;
 }
 
 export interface IcuPredictionRecord {

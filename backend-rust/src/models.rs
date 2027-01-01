@@ -577,6 +577,13 @@ pub struct InternalShapItem {
     pub shap_value: f64,
     pub direction: String,
     pub clinical_rationale: String,
+    /// False: nilai pengisi dari data latih, bukan hasil pemeriksaan pasien.
+    #[serde(default = "default_measured")]
+    pub measured: bool,
+}
+
+fn default_measured() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, Deserialize)]

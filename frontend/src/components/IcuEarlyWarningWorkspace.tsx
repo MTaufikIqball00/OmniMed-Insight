@@ -970,8 +970,14 @@ export default function IcuEarlyWarningWorkspace({
                           {featureLabel(item?.feature || "", item?.display_name)}
                         </span>
                         <span className="font-mono text-xs text-slate-600">
-                          Nilai: <strong>{cVal}</strong>{" "}
-                          {normalHint ? <span className="text-slate-600">({normalHint})</span> : null}
+                          {item?.measured === false ? (
+                            <strong>Tidak diukur</strong>
+                          ) : (
+                            <>
+                              Nilai: <strong>{cVal}</strong>{" "}
+                              {normalHint ? <span className="text-slate-600">({normalHint})</span> : null}
+                            </>
+                          )}
                           <Technical>{" "}|{" "}<strong className={isPositive ? "text-rose-600" : "text-emerald-600"}>
                             {Math.abs(sVal) < 0.0005
                               ? "0.000"
@@ -981,6 +987,12 @@ export default function IcuEarlyWarningWorkspace({
                           </strong></Technical>
                         </span>
                       </div>
+
+                      {item?.measured === false && (
+                        <p className="text-xs leading-snug text-slate-600">
+                          Pemeriksaan ini belum dilakukan. AI mengisinya dengan angka umum dari data latih ({cVal}).
+                        </p>
+                      )}
 
                       {/* Proportional Directional Impact Bar */}
                       <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden flex">

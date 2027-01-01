@@ -364,3 +364,23 @@ def test_seeded_predictions_are_real_model_output():
         for old, new in zip(stored, fresh):
             assert old["risk_tier"] == new["risk_tier"], "Run: python -m icu_pipeline.build_seed_predictions"
             assert old["risk_score"] == pytest.approx(new["risk_score"], abs=1e-4)
+
+
+def test_unmeasured_values_are_marked_as_not_measured():
+    from app.icu_engine import IcuEarlyWarningEngine
+
+    engine = IcuEarlyWarningEngine()
+    vitals = {"HR": 120, "SBP": 90, "Resp": 26, "Temp": 35.6, "O2Sat": 92, "MAP": 66}
+    obs = [{"variable_name": k, "value": v, "iculos_hour": 14} for k, v in vitals.items()]
+    vec, _, _ = engine.compute_features_from_observations(obs, 68, 1, 14)
+
+    for name in ("HR_latest", "Temp_roll_max_6h", "shock_index", "Age", "BUN_missing", "BUN_time_since_meas"):
+        assert engine._is_measured(name, vec), name
+    # Blood urea and diastolic pressure were never taken, so neither was pulse pressure.
+    for name in ("BUN_latest", "BUN_roll_mean_6h", "Lactate_trend_3h", "pulse_pressure"):
+        assert not engine._is_measured(name, vec), name
+
+    items = engine.predict("s", "p", 14, obs, 68, 1)["top_shap_attributions"]
+    bun = next(i for i in items if i["feature"] == "BUN_roll_mean_6h")
+    assert bun["measured"] is False
+    assert bun["clinical_rationale"].startswith("Not measured")

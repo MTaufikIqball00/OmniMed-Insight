@@ -119,6 +119,16 @@ def _build_contextual_rationale(feat_name: str, curr_val: float, direction: str,
     return base
 
 
+# Signals behind features whose name does not start with the signal itself.
+DERIVED_FEATURE_SIGNALS: Dict[str, Tuple[str, ...]] = {
+    "shock_index": ("HR", "SBP"),
+    "pulse_pressure": ("SBP", "DBP"),
+    "map_hypoperfusion_depth": ("MAP",),
+    "temp_deviation": ("Temp",),
+    "qsofa_vital_score": ("SBP", "Resp"),
+}
+
+
 class IcuEarlyWarningEngine:
     def __init__(self, models_dir: Optional[Path] = None):
         if models_dir is None:
@@ -203,6 +213,14 @@ class IcuEarlyWarningEngine:
             bins_val = cal_metrics.get("reliability_bins")
         self.reliability_bins = list(bins_val) if bins_val else []
             
+    def _is_measured(self, feat_name: str, vec: np.ndarray) -> bool:
+        """False when the value is a training median standing in for a test never done."""
+        if feat_name.endswith(("_missing", "_time_since_meas")):
+            return True  # States that a measurement is absent; nothing is filled in.
+        signals = DERIVED_FEATURE_SIGNALS.get(feat_name, (feat_name.split("_")[0],))
+        flags = [f"{s}_missing" for s in signals if f"{s}_missing" in self.feature_cols]
+        return all(vec[0, self.feature_cols.index(f)] == 0 for f in flags)
+
     def compute_features_from_observations(
         self,
         observations: List[Dict[str, Any]],
@@ -400,7 +418,12 @@ class IcuEarlyWarningEngine:
                 
                 direction = "INCREASES_RISK" if s_val > 0.005 else ("DECREASES_RISK" if s_val < -0.005 else "NEUTRAL")
                 disp_name = FEATURE_DISPLAY_NAMES.get(feat_name, feat_name.replace("_", " ").title())
-                rationale = _build_contextual_rationale(feat_name, curr_val, direction, s_val)
+                measured = self._is_measured(feat_name, vec)
+                rationale = (
+                    _build_contextual_rationale(feat_name, curr_val, direction, s_val)
+                    if measured
+                    else f"Not measured for this patient; the training median ({curr_val:.2f}) was used instead."
+                )
                 
                 top_shap_items.append({
                     "feature": feat_name,
@@ -408,7 +431,8 @@ class IcuEarlyWarningEngine:
                     "current_value": round(curr_val, 2) + 0.0,
                     "shap_value": round(s_val, 4) + 0.0,
                     "direction": direction,
-                    "clinical_rationale": rationale
+                    "clinical_rationale": rationale,
+                    "measured": measured,
                 })
                 
         return {

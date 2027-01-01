@@ -140,6 +140,7 @@ class ShapAttributionItem(BaseModel):
     shap_value: float
     direction: Literal["INCREASES_RISK", "DECREASES_RISK", "NEUTRAL"]
     clinical_rationale: str
+    measured: bool = True
 
 
 class IcuPredictResponse(BaseModel):

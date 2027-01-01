@@ -556,6 +556,24 @@ async fn test_seeded_icu_predictions_match_the_seeded_observations() {
                 .await
                 .unwrap();
         assert_eq!(score, output["risk_score"].as_f64().unwrap());
+
+        // The "not measured" mark must survive the trip through the backend.
+        let (shap,): (String,) =
+            sqlx::query_as("SELECT shap_attributions_json FROM icu_predictions WHERE stay_id = ?")
+                .bind(stay_id)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let shap: Value = serde_json::from_str(&shap).unwrap();
+        for (stored, want) in shap
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(output["top_shap_attributions"].as_array().unwrap())
+        {
+            assert!(want["measured"].is_boolean());
+            assert_eq!(stored["measured"], want["measured"]);
+        }
         assert_eq!(tier, output["risk_tier"].as_str().unwrap());
     }
 }

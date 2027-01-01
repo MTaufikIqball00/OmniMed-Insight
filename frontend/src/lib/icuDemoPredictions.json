@@ -48,7 +48,8 @@
     "current_value": 38.88,
     "shap_value": 0.3315,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release."
+    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release.",
+    "measured": true
    },
    {
     "feature": "BUN_roll_mean_6h",
@@ -56,7 +57,8 @@
     "current_value": 17.0,
     "shap_value": -0.3291,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.329) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Not measured for this patient; the training median (17.00) was used instead.",
+    "measured": false
    },
    {
     "feature": "Lactate_roll_std_6h",
@@ -64,7 +66,8 @@
     "current_value": 0.36,
     "shap_value": 0.3102,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (0.36) increases model sepsis risk log-odds (+0.310)."
+    "clinical_rationale": "Measured value (0.36) increases model sepsis risk log-odds (+0.310).",
+    "measured": true
    },
    {
     "feature": "O2Sat_roll_max_6h",
@@ -72,7 +75,8 @@
     "current_value": 93.9,
     "shap_value": -0.2405,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (93.90) contributes negatively (-0.241) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Observed value (93.90) contributes negatively (-0.241) relative to the Sepsis-3 training cohort baseline.",
+    "measured": true
    },
    {
     "feature": "HR_roll_mean_6h",
@@ -80,7 +84,8 @@
     "current_value": 106.0,
     "shap_value": 0.199,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (106.00) increases model sepsis risk log-odds (+0.199)."
+    "clinical_rationale": "Measured value (106.00) increases model sepsis risk log-odds (+0.199).",
+    "measured": true
    },
    {
     "feature": "Temp_latest",
@@ -88,7 +93,8 @@
     "current_value": 38.88,
     "shap_value": 0.1424,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Core temperature abnormalities reflect acute hypothalamic thermal dysregulation during infection."
+    "clinical_rationale": "Core temperature abnormalities reflect acute hypothalamic thermal dysregulation during infection.",
+    "measured": true
    },
    {
     "feature": "Temp_roll_std_6h",
@@ -96,7 +102,8 @@
     "current_value": 0.28,
     "shap_value": 0.1407,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Thermal instability across a 6-hour window correlates with bacteremic rigors and cytokine surges."
+    "clinical_rationale": "Thermal instability across a 6-hour window correlates with bacteremic rigors and cytokine surges.",
+    "measured": true
    },
    {
     "feature": "Lactate_latest",
@@ -104,7 +111,8 @@
     "current_value": 3.36,
     "shap_value": 0.1201,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion."
+    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion.",
+    "measured": true
    }
   ],
   "vital_signs_summary": {
@@ -171,7 +179,8 @@
     "current_value": 73.14,
     "shap_value": -0.4108,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Heart rate within normal range (73 bpm) lowers predicted acute stress risk."
+    "clinical_rationale": "Heart rate within normal range (73 bpm) lowers predicted acute stress risk.",
+    "measured": true
    },
    {
     "feature": "WBC_latest",
@@ -179,7 +188,8 @@
     "current_value": 6.8,
     "shap_value": -0.3076,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.308) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.308) relative to the Sepsis-3 training cohort baseline.",
+    "measured": true
    },
    {
     "feature": "BUN_roll_mean_6h",
@@ -187,7 +197,8 @@
     "current_value": 17.0,
     "shap_value": -0.2539,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.254) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Not measured for this patient; the training median (17.00) was used instead.",
+    "measured": false
    },
    {
     "feature": "HR_roll_max_6h",
@@ -195,7 +206,8 @@
     "current_value": 74.0,
     "shap_value": -0.213,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Heart rate within normal range (74 bpm) lowers predicted acute stress risk."
+    "clinical_rationale": "Heart rate within normal range (74 bpm) lowers predicted acute stress risk.",
+    "measured": true
    },
    {
     "feature": "Lactate_roll_std_6h",
@@ -203,7 +215,8 @@
     "current_value": 0.0,
     "shap_value": 0.1867,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Minimal 6h measurement variability (0.00) due to few or static readings; the tree ensemble weights sparse monitoring density slightly above variable baseline."
+    "clinical_rationale": "Minimal 6h measurement variability (0.00) due to few or static readings; the tree ensemble weights sparse monitoring density slightly above variable baseline.",
+    "measured": true
    },
    {
     "feature": "Temp_roll_max_6h",
@@ -211,7 +224,8 @@
     "current_value": 36.8,
     "shap_value": -0.1841,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Normothermic core temperature (36.8°C) lowers inflammatory deterioration weight."
+    "clinical_rationale": "Normothermic core temperature (36.8°C) lowers inflammatory deterioration weight.",
+    "measured": true
    },
    {
     "feature": "WBC_roll_min_6h",
@@ -219,7 +233,8 @@
     "current_value": 6.8,
     "shap_value": -0.1565,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.157) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Observed value (6.80) contributes negatively (-0.157) relative to the Sepsis-3 training cohort baseline.",
+    "measured": true
    },
    {
     "feature": "SBP_roll_std_6h",
@@ -227,7 +242,8 @@
     "current_value": 0.83,
     "shap_value": 0.1216,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (0.83) increases model sepsis risk log-odds (+0.122)."
+    "clinical_rationale": "Measured value (0.83) increases model sepsis risk log-odds (+0.122).",
+    "measured": true
    }
   ],
   "vital_signs_summary": {
@@ -294,7 +310,8 @@
     "current_value": 17.0,
     "shap_value": 0.5288,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (17.00) increases model sepsis risk log-odds (+0.529)."
+    "clinical_rationale": "Measured value (17.00) increases model sepsis risk log-odds (+0.529).",
+    "measured": true
    },
    {
     "feature": "Temp_roll_max_6h",
@@ -302,7 +319,8 @@
     "current_value": 39.4,
     "shap_value": 0.3152,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release."
+    "clinical_rationale": "Sustained pyrexia (> 38.0°C) indicates active systemic inflammatory cytokine release.",
+    "measured": true
    },
    {
     "feature": "O2Sat_roll_max_6h",
@@ -310,7 +328,8 @@
     "current_value": 93.2,
     "shap_value": -0.3057,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (93.20) contributes negatively (-0.306) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Observed value (93.20) contributes negatively (-0.306) relative to the Sepsis-3 training cohort baseline.",
+    "measured": true
    },
    {
     "feature": "BUN_roll_mean_6h",
@@ -318,7 +337,8 @@
     "current_value": 17.0,
     "shap_value": -0.2818,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (17.00) contributes negatively (-0.282) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Not measured for this patient; the training median (17.00) was used instead.",
+    "measured": false
    },
    {
     "feature": "Resp_roll_min_6h",
@@ -326,7 +346,8 @@
     "current_value": 24.8,
     "shap_value": 0.2401,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (24.80) increases model sepsis risk log-odds (+0.240)."
+    "clinical_rationale": "Measured value (24.80) increases model sepsis risk log-odds (+0.240).",
+    "measured": true
    },
    {
     "feature": "HR_roll_min_6h",
@@ -334,7 +355,8 @@
     "current_value": 109.2,
     "shap_value": -0.1456,
     "direction": "DECREASES_RISK",
-    "clinical_rationale": "Observed value (109.20) contributes negatively (-0.146) relative to the Sepsis-3 training cohort baseline."
+    "clinical_rationale": "Observed value (109.20) contributes negatively (-0.146) relative to the Sepsis-3 training cohort baseline.",
+    "measured": true
    },
    {
     "feature": "SBP_roll_min_6h",
@@ -342,7 +364,8 @@
     "current_value": 80.0,
     "shap_value": 0.1401,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Measured value (80.00) increases model sepsis risk log-odds (+0.140)."
+    "clinical_rationale": "Measured value (80.00) increases model sepsis risk log-odds (+0.140).",
+    "measured": true
    },
    {
     "feature": "Lactate_latest",
@@ -350,7 +373,8 @@
     "current_value": 5.8,
     "shap_value": 0.1372,
     "direction": "INCREASES_RISK",
-    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion."
+    "clinical_rationale": "Elevated lactate reflects cellular hypoxia and anaerobic glycolysis due to systemic microvascular hypoperfusion.",
+    "measured": true
    }
   ],
   "vital_signs_summary": {

@@ -206,6 +206,13 @@ test("Mode demo: skor ICU dihitung model asli dari data yang tampil di layar", a
       input.observations,
       "Data pasien berubah: perbarui seed_inputs.json, lalu jalankan icu_pipeline.build_seed_predictions"
     );
+    const measured = new Set(input.observations.map(([, name]) => name));
+    for (const item of JSON.parse(predictions[0].shap_attributions_json)) {
+      const signal = item.feature.split("_")[0];
+      if (signal === "BUN" && !/_(missing|time_since_meas)$/.test(item.feature)) {
+        assert.equal(item.measured, measured.has(signal), item.feature);
+      }
+    }
     const alarming = ["HIGH", "CRITICAL"].includes(predictions[0].risk_tier);
     assert.equal(alerts.length, alarming ? 1 : 0);
   }
