@@ -32,9 +32,10 @@
 
 ## Yang perlu diketahui
 
-- Model gambar bawaan **belum dilatih untuk mengenali penyakit**. Hasilnya hanya contoh cara kerja aplikasi.
+- Model rontgen bawaan **hanya dilatih dengan gambar buatan komputer**, bukan foto pasien. Jangan dipakai untuk menilai rontgen sungguhan. Gambar yang tidak mirip dengan data latihnya diberi tanda **"Gambar ini asing bagi AI"**.
+- Model MRI belum dilatih sama sekali. Hasilnya hanya contoh cara kerja aplikasi.
 - Warna merah berarti "diperhatikan AI", bukan "sakit".
-- Model ICU bisa keliru. Pada data uji, model ini melewatkan sekitar 1 dari 3 tanda awal sepsis (sensitivitas 65,1%).
+- Model ICU bisa keliru. Pada data uji, model ini melewatkan sekitar 1 dari 3 tanda awal sepsis (sensitivitas 65,1%). Pasien yang jelas memburuk pun bisa mendapat skor rendah ([penjelasannya](docs/ICU_LOW_SCORE_INVESTIGATION.md)).
 - Jangan memasukkan data orang sungguhan.
 
 ---
@@ -113,7 +114,7 @@ flowchart TD
 * **Reproducible Training, Checkpoint Integrity & Post-Hoc Calibration (`ai-service-python/imaging_pipeline/`)**:
   * Supports `--manifest-csv` (patient-level 70/15/15 stratified splits for DUA-authorized clinical cohorts) and `--synthetic-benchmark` (`SYNTHETIC_BENCHMARK_FIXTURE`, 240 patients / 480 4-class CXR images, zero patient overlap verified).
   * Validates `MODEL_WEIGHTS_PATH` + `MODEL_WEIGHTS_EXPECTED_SHA256`, finite weights, and bounded forward logits (`|logit| < 100.0`), rolling back safely to `RESEARCH_UNVERIFIED` on any corruption or mismatch.
-  * Fits `TemperatureScaler` (`T = 0.4780`) and `MulticlassPlattScaler` strictly on `val_logits.npz` (`n = 72`), achieving held-out synthetic benchmark `Accuracy = 0.9722`, `ECE = 0.0216`, `Brier = 0.0113`, `NLL = 0.0981` (`CALIBRATED_CHECKPOINT` tagged `SYNTHETIC_BENCHMARK_FIXTURE`). See [`docs/IMAGING_MODEL_PROVENANCE.md`](docs/IMAGING_MODEL_PROVENANCE.md) for external dataset DUA gaps (NIH ChestX-ray14, CheXpert, MIMIC-CXR, RSNA, BraTS not present locally).
+  * Fits `TemperatureScaler` (`T = 0.4780`) and `MulticlassPlattScaler` strictly on `val_logits.npz` (`n = 72`), achieving held-out synthetic benchmark `Accuracy = 0.9722`, `ECE = 0.0216`, `Brier = 0.0113`, `NLL = 0.0981` (`CALIBRATED_CHECKPOINT` tagged `SYNTHETIC_BENCHMARK_FIXTURE`). This checkpoint is the default for CXR; MRI requests never reach it, and images far from its training data are flagged `OUT_OF_DISTRIBUTION`. See [`docs/IMAGING_MODEL_PROVENANCE.md`](docs/IMAGING_MODEL_PROVENANCE.md) for external dataset DUA gaps (NIH ChestX-ray14, CheXpert, MIMIC-CXR, RSNA, BraTS not present locally).
 * **Predictive Uncertainty Classification**: Evaluates candidate class probabilities using **Shannon Entropy** ($H = -\sum p_i \log_2 p_i$) and surfaces live empirical calibration curves (`ReliabilityBin`) in the UI.
 
 ### 🛡️ Rust Application Security & Zero-Trust Architecture
