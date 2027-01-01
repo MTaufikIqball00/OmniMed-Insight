@@ -10,11 +10,20 @@ import {
   MedicalImageRecord,
   ObservationRecord,
   PatientRecord,
+  ProvenanceCitation,
   ReliabilityBin,
   ReportDraftRecord,
   RolePermissions,
   UserRole,
+  XaiMetadata,
 } from "./api";
+import {
+  findingText,
+  interpretationLabel,
+  labName,
+  regionLabel,
+  uncertaintyText,
+} from "./plainLanguage";
 
 interface StoredUser {
   id: string;
@@ -47,7 +56,7 @@ interface CloudDemoState {
   >;
 }
 
-const STORAGE_KEY = "omnimed_vercel_cloud_demo_state_v1";
+const STORAGE_KEY = "omnimed_vercel_cloud_demo_state_v2";
 /** Sama dengan kata sandi bawaan backend, supaya tombol login cepat selalu cocok. */
 const DEMO_ADMIN_PASSWORD = "OmniMed!Admin#2026";
 
@@ -98,7 +107,139 @@ function getPermissionsForRole(role: UserRole): RolePermissions {
   }
 }
 
+/** Menyusun isi draf hanya dari data kasus ini dan hasil AI miliknya sendiri. */
+function buildDraftContent(
+  patient: PatientRecord,
+  c: ClinicalCaseRecord,
+  observations: ObservationRecord[],
+  job: AnalysisJobRecord | null,
+  note: string
+): Pick<
+  ReportDraftRecord,
+  | "clinical_facts_section"
+  | "model_findings_section"
+  | "xai_attribution_section"
+  | "impression_narrative"
+  | "limitations_section"
+  | "provenance_json"
+> {
+  const sex =
+    patient.sex === "male" ? "laki-laki" : patient.sex === "female" ? "perempuan" : "lainnya";
+  const priority = { ROUTINE: "biasa", URGENT: "segera", STAT: "darurat" }[c.priority];
+  const study = c.modality === "MRI" ? "MRI otak" : "rontgen dada";
+  const obsLines = observations.map(
+    (o) =>
+      `- ${labName(o.loinc_code, o.display_name)} (LOINC ${o.loinc_code}): ${o.value_text} ${o.unit} (normal: ${o.reference_range}, hasil: ${interpretationLabel(o.interpretation).label.toLowerCase()})`
+  );
+  const facts = [
+    `Pasien: ${patient.full_name} (No. rekam medis: ${patient.mrn}, ${sex}, lahir ${patient.birth_date}) [DATA BUATAN]`,
+    `Kasus: ${c.case_number} — ${c.encounter_type} (prioritas: ${priority})`,
+    `Keluhan utama: ${c.chief_complaint}`,
+    `Riwayat: ${c.clinical_history}`,
+    "Hasil pemeriksaan:",
+    ...(obsLines.length > 0 ? obsLines : ["Belum ada hasil pemeriksaan yang tercatat untuk kasus ini."]),
+    ...(note ? [`Catatan tambahan dokter: ${note}`] : []),
+  ].join("\n");
+
+  const provenance: ProvenanceCitation[] = [
+    {
+      ref_id: `FACT-${c.case_number}`,
+      source_type: "CLINICAL_RECORD",
+      title: `Kasus ${c.case_number}`,
+      summary: `Keluhan: ${c.chief_complaint} | Pemeriksaan: ${study}`,
+      timestamp: c.created_at,
+      verifier: "Data contoh",
+    },
+    ...observations.map((o) => ({
+      ref_id: `OBS-${o.loinc_code}`,
+      source_type: "LOINC_OBSERVATION",
+      title: labName(o.loinc_code, o.display_name),
+      summary: `${o.value_text} ${o.unit} [${interpretationLabel(o.interpretation).label.toLowerCase()}]`,
+      timestamp: o.recorded_at,
+      verifier: "Data contoh",
+    })),
+  ];
+
+  const closing = `3. Langkah berikutnya: dokter melihat ${study} yang asli, memperbaiki draf bila perlu, lalu mengesahkan atau menolaknya.`;
+  const opening = `DRAF, BELUM DIPERIKSA DOKTER\n1. Pasien datang dengan keluhan: ${c.chief_complaint}.`;
+  if (!job) {
+    return {
+      clinical_facts_section: facts,
+      model_findings_section:
+        "AI belum membaca gambar untuk kasus ini. Penilaian sepenuhnya berdasarkan pemeriksaan dokter.",
+      xai_attribution_section: "Tidak ada peta fokus AI, karena AI belum membaca gambarnya.",
+      impression_narrative: `${opening}\n2. Gambar belum dibaca AI dan menunggu penilaian dokter.\n${closing}`,
+      limitations_section:
+        "1. Draf ini dibuat tanpa hasil AI.\n2. Dokter perlu membaca gambarnya secara langsung.",
+      provenance_json: JSON.stringify(provenance),
+    };
+  }
+
+  const xai = JSON.parse(job.xai_metadata_json) as XaiMetadata;
+  const pattern = findingText(job.predicted_class_code, job.predicted_class_label).label;
+  const top = xai.top_regions[0];
+  const area = top ? regionLabel(top.quadrant_code, top.region_name) : "tersebar";
+  const score = ((job.predicted_probability ?? 0) * 100).toFixed(1);
+  provenance.push({
+    ref_id: `AI-${job.id}`,
+    source_type: "AI_MODEL_OUTPUT",
+    title: "Hasil simulasi AI (mode demo)",
+    summary: `Pola: ${pattern} (skor ${score}%), area: ${area}`,
+    timestamp: job.created_at,
+    verifier: "Simulasi di browser",
+  });
+  return {
+    clinical_facts_section: facts,
+    model_findings_section: [
+      `SIMULASI MODE DEMO, bukan hasil AI asli. Pola yang paling menonjol pada ${study}: ${pattern}.`,
+      `- Skor kemiripan pola: ${score}% (bukan peluang sakit)`,
+      `- Tingkat keraguan: ${uncertaintyText(job.uncertainty_level, job.uncertainty_reason)?.label ?? "tidak diketahui"}`,
+    ].join("\n"),
+    xai_attribution_section: [
+      `Peta fokus menjelaskan pola: ${pattern}.`,
+      `- Area yang paling diperhatikan: ${area}`,
+      `- Luas area yang banyak diperhatikan: ${(xai.active_area_ratio * 100).toFixed(1)}% dari gambar`,
+      "- Catatan: area berwarna adalah bagian yang diperhatikan AI, BUKAN bukti adanya penyakit.",
+    ].join("\n"),
+    impression_narrative: `${opening}\n2. Hasil simulasi ada di Bagian 2 dan 3. Hasil itu bukan diagnosis.\n${closing}`,
+    limitations_section: [
+      "1. Hasil ini simulasi di browser, bukan hasil model AI.",
+      "2. Peta fokus hanya perkiraan kasar dan tidak menunjukkan batas pasti suatu kelainan.",
+      "3. Dokter harus mencocokkannya dengan pemeriksaan fisik dan hasil laboratorium.",
+    ].join("\n"),
+    provenance_json: JSON.stringify(provenance),
+  };
+}
+
 function createInitialSeedState(): CloudDemoState {
+  const state = createSeedRecords();
+  const c = state.cases[0];
+  const job = state.jobs[0];
+  state.reports.push({
+    id: "rep-synth-001",
+    case_id: c.id,
+    patient_id: c.patient_id,
+    analysis_job_id: job.id,
+    author_id: "usr-clin-001",
+    version: 1,
+    status: "DRAFT_PENDING_REVIEW",
+    ...buildDraftContent(
+      state.patients[0],
+      c,
+      state.observations.filter((o) => o.case_id === c.id),
+      job,
+      ""
+    ),
+    reviewer_id: null,
+    reviewer_notes: null,
+    reviewed_at: null,
+    created_at: "2026-10-20T09:35:00Z",
+    updated_at: "2026-10-20T09:35:00Z",
+  });
+  return state;
+}
+
+function createSeedRecords(): CloudDemoState {
   return {
     users: [
       {
@@ -152,16 +293,16 @@ function createInitialSeedState(): CloudDemoState {
         id: "pat-synth-001",
         mrn: "PT-SYN-001",
         fhir_patient_id: "Patient/fhir-pat-synth-001",
-        full_name: "SYNTHETIC_CASE_ALPHA (Thoracic Cohort)",
+        full_name: "Pasien Contoh A (keluhan paru)",
         birth_date: "1968-04-14",
         sex: "male",
         is_synthetic: 1,
         clinical_summary:
-          "58-year-old male presenting with 5-day productive cough, low-grade fever (38.4 C), and right lower zone crackles on auscultation. Synthetic record for XAI decision-support evaluation.",
-        allergies_json: JSON.stringify(["Penicillin (Mild Rash)"]),
+          "Laki-laki 58 tahun (data buatan). Batuk berdahak 5 hari, demam 38,4 °C, dan suara napas tambahan di paru kanan bawah.",
+        allergies_json: JSON.stringify(["Penisilin (ruam ringan)"]),
         active_conditions_json: JSON.stringify([
-          "Community-acquired lower respiratory tract symptoms",
-          "Essential hypertension",
+          "Gejala infeksi saluran napas bawah",
+          "Tekanan darah tinggi",
         ]),
         retention_policy: "SYNTHETIC_RESEARCH_COHORT_365D",
         created_at: "2026-10-15T09:00:00Z",
@@ -171,14 +312,14 @@ function createInitialSeedState(): CloudDemoState {
         id: "pat-synth-002",
         mrn: "PT-SYN-002",
         fhir_patient_id: "Patient/fhir-pat-synth-002",
-        full_name: "SYNTHETIC_CASE_BETA (Neuro MRI Cohort)",
+        full_name: "Pasien Contoh B (keluhan saraf)",
         birth_date: "1979-11-22",
         sex: "female",
         is_synthetic: 1,
         clinical_summary:
-          "46-year-old female evaluated for intermittent bifrontal headaches and transient visual aura. Axial T2/FLAIR brain MRI requested for structural screening.",
-        allergies_json: JSON.stringify(["No Known Drug Allergies"]),
-        active_conditions_json: JSON.stringify(["Migraine with aura"]),
+          "Perempuan 46 tahun (data buatan). Sakit kepala depan dan penglihatan berkilau yang hilang timbul.",
+        allergies_json: JSON.stringify(["Tidak ada alergi obat yang diketahui"]),
+        active_conditions_json: JSON.stringify(["Migrain dengan aura"]),
         retention_policy: "SYNTHETIC_RESEARCH_COHORT_365D",
         created_at: "2026-10-16T11:20:00Z",
         updated_at: "2026-10-25T11:00:00Z",
@@ -187,14 +328,14 @@ function createInitialSeedState(): CloudDemoState {
         id: "pat-synth-003",
         mrn: "PT-SYN-003",
         fhir_patient_id: "Patient/fhir-pat-synth-003",
-        full_name: "SYNTHETIC_RESTRICTED_GAMMA (IDOR Boundary Cohort)",
+        full_name: "Pasien Contoh C (uji hak akses)",
         birth_date: "1955-08-03",
         sex: "male",
         is_synthetic: 1,
         clinical_summary:
-          "Restricted synthetic patient assigned exclusively to external unit for verifying server-side IDOR and RBAC boundary enforcement.",
-        allergies_json: JSON.stringify(["Sulfa antibiotics"]),
-        active_conditions_json: JSON.stringify(["Restricted Governance Test Cohort"]),
+          "Pasien buatan dari unit lain, untuk menguji bahwa dokter lain tidak bisa membukanya.",
+        allergies_json: JSON.stringify(["Antibiotik sulfa"]),
+        active_conditions_json: JSON.stringify(["Data uji hak akses"]),
         retention_policy: "RESTRICTED_AUDIT_HOLD",
         created_at: "2026-10-17T14:00:00Z",
         updated_at: "2026-10-25T12:00:00Z",
@@ -212,12 +353,12 @@ function createInitialSeedState(): CloudDemoState {
         case_number: "CASE-2026-0101",
         patient_id: "pat-synth-001",
         managing_clinician_id: "usr-clin-001",
-        encounter_type: "Inpatient Acute Respiratory Evaluation",
+        encounter_type: "Rawat inap, keluhan pernapasan",
         modality: "CXR",
         body_part: "CHEST",
-        chief_complaint: "Productive cough, dyspnea on exertion, and right basal rales",
+        chief_complaint: "Batuk berdahak dan sesak saat beraktivitas",
         clinical_history:
-          "58M with 5 days of febrile respiratory illness; SpO2 94% on room air, elevated CRP (48 mg/L).",
+          "Laki-laki 58 tahun, demam dan batuk 5 hari. Kadar oksigen 94% dan CRP naik (48 mg/L).",
         priority: "URGENT",
         status: "DRAFT_READY",
         fhir_encounter_id: "Encounter/fhir-enc-0101",
@@ -229,12 +370,12 @@ function createInitialSeedState(): CloudDemoState {
         case_number: "CASE-2026-0102",
         patient_id: "pat-synth-002",
         managing_clinician_id: "usr-clin-001",
-        encounter_type: "Outpatient Neurology Diagnostic Consult",
+        encounter_type: "Rawat jalan, konsultasi saraf",
         modality: "MRI",
         body_part: "BRAIN",
-        chief_complaint: "Recurrent headache with transient visual field shimmer",
+        chief_complaint: "Sakit kepala berulang dan penglihatan berkilau",
         clinical_history:
-          "46F neurological baseline screening; normal cranial nerve exam, requesting structural MRI review.",
+          "Perempuan 46 tahun. Pemeriksaan saraf normal. Dokter meminta MRI otak.",
         priority: "ROUTINE",
         status: "IN_ANALYSIS",
         fhir_encounter_id: "Encounter/fhir-enc-0102",
@@ -246,11 +387,11 @@ function createInitialSeedState(): CloudDemoState {
         case_number: "CASE-2026-0103",
         patient_id: "pat-synth-003",
         managing_clinician_id: "usr-admin-001",
-        encounter_type: "Restricted Governance Audit Encounter",
+        encounter_type: "Uji hak akses",
         modality: "CXR",
         body_part: "CHEST",
-        chief_complaint: "Restricted cross-department governance test case",
-        clinical_history: "Synthetic case used to validate IDOR protection.",
+        chief_complaint: "Kasus uji hak akses",
+        clinical_history: "Kasus buatan untuk menguji pembatasan akses.",
         priority: "ROUTINE",
         status: "OPEN",
         fhir_encounter_id: "Encounter/fhir-enc-0103",
@@ -494,61 +635,7 @@ function createInitialSeedState(): CloudDemoState {
         created_at: "2026-10-20T09:31:00Z",
       },
     ],
-    reports: [
-      {
-        id: "rep-synth-001",
-        case_id: "case-synth-001",
-        patient_id: "pat-synth-001",
-        analysis_job_id: "job-synth-001",
-        author_id: "usr-clin-001",
-        version: 1,
-        status: "DRAFT_PENDING_REVIEW",
-        clinical_facts_section:
-          "Patient: SYNTHETIC_CASE_ALPHA (Thoracic Cohort) (MRN: PT-SYN-001, Sex: male, DOB: 1968-04-14) [SYNTHETIC COHORT]\nCase: CASE-2026-0101 | Modality: CXR (CHEST) | Priority: URGENT\nChief Complaint: Productive cough, dyspnea on exertion, and right basal rales\nClinical History: 58M with 5 days of febrile respiratory illness; SpO2 94% on room air, elevated CRP (48 mg/L).\nRecorded Observations:\n- Body temperature (LOINC 8310-5): 38.4 degC [Ref: 36.1 - 37.2] -> HIGH (Febrile)\n- Oxygen saturation in Arterial blood by Pulse oximetry (LOINC 59408-5): 94 % [Ref: 95 - 100] -> BORDERLINE_LOW\n- C reactive protein [Mass/volume] in Serum or Plasma (LOINC 1988-5): 48.2 mg/L [Ref: 0.0 - 5.0] -> ELEVATED",
-        model_findings_section:
-          "Model Architecture: omnimed-densenet121-multimodal (densenet121-torchvision-v0.19+xai-1.0)\nCalibration Status: RESEARCH_UNVERIFIED | Execution Device: cpu\nTop Predicted Pattern: Focal Alveolar / Interstitial Opacity Pattern (Code: FOCAL_CONSOLIDATION_PATTERN, Probability: 78.4%)\nUncertainty Assessment: LOW (Shannon Entropy: 0.6820 nats)\nNote: Probabilities reflect uncalibrated softmax outputs and do not equate to clinical post-test probability.",
-        xai_attribution_section:
-          "XAI Method: GRAD_CAM on layer features.denseblock4.denselayer16.conv2\nPrimary Spatial Attribution Region: Right Lower Zone (RLZ) (Mean Attribution: 0.720, Peak: 0.960)\nActive Saliency Area Ratio (>0.50 threshold): 24.5% of image field\nPeak Normalized Coordinates (x, y): (0.640, 0.680)\nOverlay Integrity SHA-256: 7e21f09a4b8c3d6e51209a8f7c4b2e1d9034a6f8b2c1e5d7a9083b4c6e1f2a90",
-        impression_narrative:
-          "PRELIMINARY CLINICAL DECISION-SUPPORT DRAFT (REQUIRES RADIOLOGIST VERIFICATION):\nMultimodal correlation of clinical presentation (Productive cough, dyspnea on exertion, and right basal rales) with CXR imaging demonstrates model feature attribution concentrated in the Right Lower Zone (RLZ), corresponding to the 'Focal Alveolar / Interstitial Opacity Pattern' pattern (uncalibrated score 78.4%, uncertainty: LOW). Clinical correlation with recorded laboratory/vital observations and direct inspection of the unaltered source radiograph are mandatory prior to diagnostic sign-off.",
-        limitations_section:
-          "1. NON-DIAGNOSTIC STATUS: This draft is synthesized from structured records and research AI telemetry. It is NOT a signed diagnostic radiology report.\n2. XAI LIMITATION: Grad-CAM saliency maps reflect coarse convolutional feature gradients (7x7 upsampled) and must not be interpreted as anatomical lesion segmentation.\n3. HUMAN-IN-THE-LOOP MANDATE: Final diagnostic interpretation requires review and explicit sign-off by an authorized clinician/reviewer.",
-        provenance_json: JSON.stringify([
-          {
-            ref_id: "PROV-PAT-1",
-            source_type: "PATIENT_DEMOGRAPHICS",
-            title: "Patient Record PT-SYN-001",
-            summary:
-              "SYNTHETIC_CASE_ALPHA (Thoracic Cohort) (male, DOB 1968-04-14) - Synthetic Flag: true",
-            timestamp: "2026-10-25T10:30:00Z",
-            verifier: "SQLite Primary Store",
-          },
-          {
-            ref_id: "PROV-OBS-1",
-            source_type: "CLINICAL_OBSERVATIONS",
-            title: "3 Structured LOINC Observation(s)",
-            summary:
-              "Vitals and laboratory parameters bound to case CASE-2026-0101",
-            timestamp: "2026-10-26T08:30:00Z",
-            verifier: "Clinician Entry / Seed Cohort",
-          },
-          {
-            ref_id: "PROV-AI-1",
-            source_type: "PYTORCH_XAI_INFERENCE",
-            title: "Job job-synth-001 (GRAD_CAM)",
-            summary:
-              "Model densenet121-torchvision-v0.19+xai-1.0 predicted Focal Alveolar / Interstitial Opacity Pattern (p=78.4%, entropy=0.682)",
-            timestamp: "2026-10-20T09:31:02Z",
-            verifier: "PyTorch 2.5.1 DenseNet-121 + Grad-CAM",
-          },
-        ]),
-        reviewer_id: null,
-        reviewer_notes: null,
-        reviewed_at: null,
-        created_at: "2026-10-20T09:35:00Z",
-        updated_at: "2026-10-20T09:35:00Z",
-      },
-    ],
+    reports: [],
     audits: [
       {
         id: "aud-synth-001",
@@ -594,14 +681,7 @@ function loadState(): CloudDemoState {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
-    const state = JSON.parse(raw) as CloudDemoState;
-    // Data demo lama menyimpan kata sandi admin yang tidak cocok dengan tombol login.
-    for (const u of state.users) {
-      if (u.id === "usr-admin-001" && u.password === "Admin!2026") {
-        u.password = DEMO_ADMIN_PASSWORD;
-      }
-    }
-    return state;
+    return JSON.parse(raw) as CloudDemoState;
   } catch {
     return createInitialSeedState();
   }
@@ -977,7 +1057,7 @@ export async function cloudFallbackRequest<T>(
       case_number: `CASE-2026-0${seq}`,
       patient_id: patId,
       managing_clinician_id: currentUser.id,
-      encounter_type: String(body.encounter_type || "Outpatient Clinical Evaluation"),
+      encounter_type: String(body.encounter_type || "Pemeriksaan rawat jalan"),
       modality: String(body.modality || "CXR").toUpperCase() === "MRI" ? "MRI" : "CXR",
       body_part: String(body.body_part || "CHEST").toUpperCase(),
       chief_complaint: String(body.chief_complaint || ""),
@@ -1295,10 +1375,8 @@ export async function cloudFallbackRequest<T>(
     if (!c) throw new ApiRequestError(404, "CASE_NOT_FOUND", "Case not found");
     const pat = state.patients.find((p) => p.id === c.patient_id)!;
     const body = parseJsonBody();
-    const jobId = body.analysis_job_id
-      ? String(body.analysis_job_id)
-      : state.jobs.find((j) => j.case_id === caseId)?.id || null;
-    const job = state.jobs.find((j) => j.id === jobId) || state.jobs[0];
+    const caseJobs = state.jobs.filter((j) => j.case_id === caseId);
+    const job = caseJobs.find((j) => j.id === body.analysis_job_id) ?? caseJobs[0] ?? null;
     const note = String(body.clinician_context_note || "").trim();
 
     const caseObs = state.observations.filter((o) => o.case_id === caseId);
@@ -1306,27 +1384,6 @@ export async function cloudFallbackRequest<T>(
       .filter((r) => r.case_id === caseId)
       .map((r) => r.version);
     const nextVersion = existingVersions.length > 0 ? Math.max(...existingVersions) + 1 : 1;
-
-    const obsLines =
-      caseObs.length > 0
-        ? caseObs
-            .map(
-              (o) =>
-                `- ${o.display_name} (LOINC ${o.loinc_code}): ${o.value_text} ${o.unit} [Ref: ${o.reference_range}] -> ${o.interpretation}`
-            )
-            .join("\n")
-        : "- No structured LOINC observations recorded yet.";
-
-    const factsSection = [
-      `Patient: ${pat.full_name} (MRN: ${pat.mrn}, Sex: ${pat.sex}, DOB: ${pat.birth_date}) [SYNTHETIC COHORT]`,
-      `Case: ${c.case_number} | Modality: ${c.modality} (${c.body_part}) | Priority: ${c.priority}`,
-      `Chief Complaint: ${c.chief_complaint}`,
-      `Clinical History: ${c.clinical_history}`,
-      `Recorded Observations:\n${obsLines}`,
-      note ? `Clinician Context Note: ${note}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
 
     const now = new Date().toISOString();
     const newReport: ReportDraftRecord = {
@@ -1337,15 +1394,7 @@ export async function cloudFallbackRequest<T>(
       author_id: currentUser.id,
       version: nextVersion,
       status: "DRAFT_PENDING_REVIEW",
-      clinical_facts_section: factsSection,
-      model_findings_section:
-        job
-          ? `Model Architecture: ${job.model_id} (${job.model_version})\nCalibration Status: ${job.calibration_status} | Execution Device: ${job.execution_device}\nTop Predicted Pattern: ${job.predicted_class_label} (Code: ${job.predicted_class_code}, Probability: ${((job.predicted_probability || 0) * 100).toFixed(1)}%)\nUncertainty Assessment: ${job.uncertainty_level} (Shannon Entropy: ${(job.shannon_entropy || 0).toFixed(4)} nats)`
-          : "No AI inference job bound to this draft.",
-      xai_attribution_section: state.reports[0].xai_attribution_section,
-      impression_narrative: `PRELIMINARY CLINICAL DECISION-SUPPORT DRAFT (v${nextVersion} - REQUIRES RADIOLOGIST VERIFICATION):\nMultimodal correlation of clinical presentation (${c.chief_complaint}) with ${c.modality} imaging demonstrates feature attribution corresponding to '${job?.predicted_class_label || "Pending Analysis"}'.${note ? ` Clinician note incorporated: "${note}".` : ""} Direct inspection of the unaltered source study is required prior to sign-off.`,
-      limitations_section: state.reports[0].limitations_section,
-      provenance_json: state.reports[0].provenance_json,
+      ...buildDraftContent(pat, c, caseObs, job, note),
       reviewer_id: null,
       reviewer_notes: null,
       reviewed_at: null,
@@ -1462,7 +1511,7 @@ export async function cloudFallbackRequest<T>(
     const c = state.cases.find((item) => item.id === caseId) || state.cases[0];
     const pat = state.patients.find((p) => p.id === c.patient_id) || state.patients[0];
     const caseObs = state.observations.filter((o) => o.case_id === c.id);
-    const rep = state.reports.find((r) => r.case_id === c.id) || state.reports[0];
+    const rep = state.reports.find((r) => r.case_id === c.id);
 
     const entries: Array<Record<string, unknown>> = [
       {
@@ -1499,25 +1548,29 @@ export async function cloudFallbackRequest<T>(
           valueString: `${o.value_text} ${o.unit}`,
         },
       })),
-      {
-        fullUrl: `urn:uuid:${rep.id}`,
-        resource: {
-          resourceType: "DiagnosticReport",
-          id: rep.id,
-          status: rep.status === "APPROVED" ? "final" : "preliminary",
-          code: {
-            coding: [
-              {
-                system: "http://loinc.org",
-                code: "18748-4",
-                display: "Diagnostic imaging study",
+      ...(rep
+        ? [
+          {
+            fullUrl: `urn:uuid:${rep.id}`,
+            resource: {
+              resourceType: "DiagnosticReport",
+              id: rep.id,
+              status: rep.status === "APPROVED" ? "final" : "preliminary",
+              code: {
+                coding: [
+                  {
+                    system: "http://loinc.org",
+                    code: "18748-4",
+                    display: "Diagnostic imaging study",
+                  },
+                ],
               },
-            ],
+              subject: { reference: `Patient/${pat.id}` },
+              conclusion: rep.impression_narrative,
+            },
           },
-          subject: { reference: `Patient/${pat.id}` },
-          conclusion: rep.impression_narrative,
-        },
-      },
+          ]
+        : []),
     ];
 
     if (isExport) {
@@ -1543,7 +1596,7 @@ export async function cloudFallbackRequest<T>(
           Patient: 1,
           Encounter: 1,
           Observation: caseObs.length,
-          DiagnosticReport: 1,
+          DiagnosticReport: rep ? 1 : 0,
         },
         checks_passed: [
           "FHIR R4 4.0.1 Bundle.resourceType == 'Bundle' & type == 'collection'",
@@ -1731,14 +1784,14 @@ export async function cloudFallbackRequest<T>(
       stay_id: "stay-synth-001",
       patient_id: "pat-synth-001",
       mrn: "PT-SYN-001",
-      patient_name: "SYNTHETIC_CASE_ALPHA (Thoracic Cohort)",
+      patient_name: "Pasien Contoh A (keluhan paru)",
       birth_date: "1968-04-14",
       sex: "male",
       icu_unit: "MICU (Medical ICU)",
       bed_number: "MICU-BED-04",
       admit_time: "2026-10-25T00:00:00Z",
       iculos_hours: 12,
-      chief_syndrome: "Pneumonia with Progressive Tachypnea & Early Sepsis Risk",
+      chief_syndrome: "Radang paru dengan napas makin cepat",
       acuity_status: "DETERIORATING",
       created_at: "2026-10-25T00:00:00Z",
       latest_prediction: {
@@ -1821,14 +1874,14 @@ export async function cloudFallbackRequest<T>(
       stay_id: "stay-synth-002",
       patient_id: "pat-synth-002",
       mrn: "PT-SYN-002",
-      patient_name: "SYNTHETIC_CASE_BETA (Neuro MRI Cohort)",
+      patient_name: "Pasien Contoh B (keluhan saraf)",
       birth_date: "1979-11-22",
       sex: "female",
       icu_unit: "SICU (Surgical ICU)",
       bed_number: "SICU-BED-02",
       admit_time: "2026-10-25T04:00:00Z",
       iculos_hours: 8,
-      chief_syndrome: "Post-Craniotomy Neurological Monitoring",
+      chief_syndrome: "Pemantauan setelah operasi kepala",
       acuity_status: "STABLE",
       created_at: "2026-10-25T04:00:00Z",
       latest_prediction: {
@@ -1886,14 +1939,14 @@ export async function cloudFallbackRequest<T>(
       stay_id: "stay-synth-004",
       patient_id: "pat-synth-001",
       mrn: "PT-SYN-001",
-      patient_name: "SYNTHETIC_CASE_ALPHA (Thoracic Cohort)",
+      patient_name: "Pasien Contoh A (keluhan paru)",
       birth_date: "1968-04-14",
       sex: "male",
       icu_unit: "MSICU (Multi-Specialty ICU)",
       bed_number: "MSICU-BED-01",
       admit_time: "2026-10-25T02:00:00Z",
       iculos_hours: 10,
-      chief_syndrome: "Septic Shock with Hyperlactatemia & Vasopressor Refractory Hypotension",
+      chief_syndrome: "Syok sepsis dengan tekanan darah sangat rendah",
       acuity_status: "CRITICAL",
       created_at: "2026-10-25T02:00:00Z",
       latest_prediction: {
@@ -1960,7 +2013,7 @@ export async function cloudFallbackRequest<T>(
         stay_id: "stay-synth-004",
         patient_id: "pat-synth-001",
         patient_mrn: "PT-SYN-001",
-        patient_name: "SYNTHETIC_CASE_ALPHA (Thoracic Cohort)",
+        patient_name: "Pasien Contoh A (keluhan paru)",
         icu_unit: "MSICU (Multi-Specialty ICU)",
         bed_number: "MSICU-BED-01",
         risk_tier: "CRITICAL",

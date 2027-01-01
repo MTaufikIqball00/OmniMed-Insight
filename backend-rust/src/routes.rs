@@ -28,6 +28,7 @@ use crate::{
         ReviewReportRequest, TriggerAnalysisRequest, TriggerIcuPredictRequest,
         UpdateReportDraftRequest, UpdateUserRequest, UserRole, UserRow,
     },
+    plain_id,
 };
 
 #[derive(Clone)]
@@ -1698,12 +1699,13 @@ pub async fn generate_report_draft(
         ref_id: format!("FACT-CASE-{}", case_row.case_number),
         source_type: "CLINICAL_RECORD".into(),
         title: format!(
-            "Encounter {} ({})",
+            "Kasus {} ({})",
             case_row.case_number, case_row.encounter_type
         ),
         summary: format!(
-            "Chief complaint: {} | Modality: {} ({})",
-            case_row.chief_complaint, case_row.modality, case_row.body_part
+            "Keluhan: {} | Pemeriksaan: {}",
+            case_row.chief_complaint,
+            plain_id::modality(&case_row.modality)
         ),
         timestamp: case_row.created_at.clone(),
         verifier: user.full_name.clone(),
@@ -1713,22 +1715,28 @@ pub async fn generate_report_draft(
     for obs in &observations {
         let ref_tag = format!("OBS-{}", obs.loinc_code);
         obs_lines.push(format!(
-            "- [{}] {} (LOINC {}): {} {} (Ref: {}, Interpretation: {})",
+            "- [{}] {} (LOINC {}): {} {} (normal: {}, hasil: {})",
             ref_tag,
-            obs.display_name,
+            plain_id::lab_name(&obs.loinc_code, &obs.display_name),
             obs.loinc_code,
             obs.value_text,
             obs.unit,
             obs.reference_range,
-            obs.interpretation
+            plain_id::interpretation(&obs.interpretation)
         ));
         provenance.push(ProvenanceCitation {
             ref_id: ref_tag,
             source_type: "LOINC_OBSERVATION".into(),
-            title: format!("{} (LOINC {})", obs.display_name, obs.loinc_code),
+            title: format!(
+                "{} (LOINC {})",
+                plain_id::lab_name(&obs.loinc_code, &obs.display_name),
+                obs.loinc_code
+            ),
             summary: format!(
                 "{} {} [{}]",
-                obs.value_text, obs.unit, obs.interpretation
+                obs.value_text,
+                obs.unit,
+                plain_id::interpretation(&obs.interpretation)
             ),
             timestamp: obs.recorded_at.clone(),
             verifier: obs.recorded_by.clone(),
@@ -1736,7 +1744,7 @@ pub async fn generate_report_draft(
     }
 
     let obs_block = if obs_lines.is_empty() {
-        "No structured laboratory or vital-sign observations recorded for this encounter [MISSING_OBSERVATIONS].".to_string()
+        "Belum ada hasil pemeriksaan yang tercatat untuk kasus ini.".to_string()
     } else {
         obs_lines.join("\n")
     };
@@ -1746,22 +1754,22 @@ pub async fn generate_report_draft(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|n| format!("\nClinician Context Note: {}", n))
+        .map(|n| format!("\nCatatan tambahan dokter: {}", n))
         .unwrap_or_default();
 
     let clinical_facts_section = format!(
-        "PATIENT RECORD: {} (MRN: {}, Sex: {}, DOB: {}) [SYNTHETIC TEST RECORD]\n\
-         ENCOUNTER: {} — {} (Priority: {})\n\
-         CHIEF COMPLAINT [FACT-CASE-{}]: {}\n\
-         CLINICAL HISTORY: {}\n\
-         SOURCED OBSERVATIONS:\n{}{}",
+        "Pasien: {} (No. rekam medis: {}, {}, lahir {}) [DATA BUATAN]\n\
+         Kasus: {} — {} (prioritas: {})\n\
+         Keluhan utama [FACT-CASE-{}]: {}\n\
+         Riwayat: {}\n\
+         Hasil pemeriksaan:\n{}{}",
         patient.full_name,
         patient.mrn,
-        patient.sex,
+        plain_id::sex(&patient.sex),
         patient.birth_date,
         case_row.case_number,
         case_row.encounter_type,
-        case_row.priority,
+        plain_id::priority(&case_row.priority),
         case_row.case_number,
         case_row.chief_complaint,
         case_row.clinical_history,
@@ -1773,19 +1781,33 @@ pub async fn generate_report_draft(
         if let Some(ref j) = job {
             let prob_pct = j.predicted_probability.unwrap_or(0.0) * 100.0;
             let entropy = j.shannon_entropy.unwrap_or(0.0);
-            let pred_label = j
-                .predicted_class_label
-                .clone()
-                .unwrap_or_else(|| "Unclassified".into());
             let pred_code = j
                 .predicted_class_code
                 .clone()
                 .unwrap_or_else(|| "UNKNOWN".into());
+            let pred_label = plain_id::finding(
+                &pred_code,
+                j.predicted_class_label.as_deref().unwrap_or("Belum dikelompokkan"),
+            );
             let unc_level = j
                 .uncertainty_level
                 .clone()
                 .unwrap_or_else(|| "MODERATE".into());
-            let unc_reason = j.uncertainty_reason.clone().unwrap_or_default();
+            // Keyakinan model yang belum dilatih tidak berarti apa-apa.
+            let doubt = if j.checkpoint_data_provenance == "UNINITIALIZED_RESEARCH_BACKBONE" {
+                "tidak bisa dinilai, karena model ini belum dilatih"
+            } else {
+                plain_id::uncertainty(&unc_level)
+            };
+            let unfamiliar_note = if j
+                .uncertainty_reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("OUT_OF_DISTRIBUTION"))
+            {
+                " PERINGATAN: gambar ini tidak mirip dengan gambar yang pernah dipelajari AI, jadi hasilnya tidak bisa diandalkan."
+            } else {
+                ""
+            };
 
             let xai_val: Value =
                 serde_json::from_str(&j.xai_metadata_json).unwrap_or_else(|_| json!({}));
@@ -1804,10 +1826,13 @@ pub async fn generate_report_draft(
                 .and_then(|arr| arr.first())
                 .map(|r| {
                     format!(
-                        "{} (mean attribution {:.2}, peak {:.2})",
-                        r.get("region_name")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("Primary Zone"),
+                        "{} (rata-rata {:.2}, puncak {:.2})",
+                        plain_id::region(
+                            r.get("quadrant_code").and_then(|s| s.as_str()).unwrap_or(""),
+                            r.get("region_name")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("area utama"),
+                        ),
                         r.get("mean_attribution")
                             .and_then(|f| f.as_f64())
                             .unwrap_or(0.0),
@@ -1816,7 +1841,7 @@ pub async fn generate_report_draft(
                             .unwrap_or(0.0)
                     )
                 })
-                .unwrap_or_else(|| "Distributed spatial activation".into());
+                .unwrap_or_else(|| "Tersebar, tidak ada area yang menonjol".into());
 
             let ece_display = j
                 .ece_score
@@ -1833,17 +1858,17 @@ pub async fn generate_report_draft(
                         s.to_string()
                     }
                 })
-                .unwrap_or_else(|| "NONE (Research Init)".into());
+                .unwrap_or_else(|| "tidak ada".into());
 
             provenance.push(ProvenanceCitation {
                 ref_id: format!("AI-{}", &j.id[..12]),
                 source_type: "AI_MODEL_OUTPUT".into(),
                 title: format!("{} ({})", j.model_id, j.model_version),
                 summary: format!(
-                    "Predicted: {} ({:.1}%), Uncertainty: {} (Entropy {:.2} bits), Calibration: {} ({}, ECE: {}), Checkpoint SHA-256: {}",
+                    "Pola: {} (skor {:.1}%). {} (entropi {:.2} bit). Kalibrasi: {} ({}, ECE: {}), SHA-256: {}",
                     pred_label,
                     prob_pct,
-                    unc_level,
+                    doubt,
                     entropy,
                     j.calibration_status,
                     j.calibration_method,
@@ -1857,9 +1882,9 @@ pub async fn generate_report_draft(
             provenance.push(ProvenanceCitation {
                 ref_id: format!("XAI-{}", &j.id[..12]),
                 source_type: "XAI_ATTRIBUTION_ARTIFACT".into(),
-                title: format!("{} on {}", j.xai_method, target_layer),
+                title: format!("Peta fokus AI ({}, {})", j.xai_method, target_layer),
                 summary: format!(
-                    "Primary attribution zone: {} | Overlay SHA-256: {}",
+                    "Area yang paling diperhatikan: {} | SHA-256 peta: {}",
                     top_region_summary,
                     j.overlay_sha256.as_deref().unwrap_or("N/A")
                 ),
@@ -1868,79 +1893,68 @@ pub async fn generate_report_draft(
             });
 
             let mf = format!(
-                "[AI-{}] Model `{}` (version `{}`, calibration `{}` / method `{}`, ECE `{}`) evaluated the {} ({}) scan on `{}`.\n\
-                 - Checkpoint SHA-256: `{}` (Provenance: `{}`)\n\
-                 - Top Candidate Pattern: {} (`{}`)\n\
-                 - Model Score / Probability: {:.1}%\n\
-                 - Predictive Shannon Entropy: {:.2} / 2.00 bits\n\
-                 - Uncertainty Classification: {} ({})",
+                "[AI-{}] AI membaca {} dan menemukan pola yang paling menonjol: {}.\n\
+                 - Skor kemiripan pola: {:.1}% (bukan peluang sakit)\n\
+                 - Tingkat keraguan: {} (entropi {:.2} dari 2.00 bit).{}\n\
+                 - Asal model: {}\n\
+                 - Rincian teknis: {} versi {}, kode {}, kalibrasi {} / {}, ECE {}, SHA-256 {}, perangkat {}",
                 &j.id[..12],
+                plain_id::modality(&case_row.modality),
+                pred_label,
+                prob_pct,
+                doubt,
+                entropy,
+                unfamiliar_note,
+                plain_id::provenance(&j.checkpoint_data_provenance),
                 j.model_id,
                 j.model_version,
+                pred_code,
                 j.calibration_status,
                 j.calibration_method,
                 ece_display,
-                case_row.modality,
-                case_row.body_part,
-                j.execution_device,
                 ckpt_sha_display,
-                j.checkpoint_data_provenance,
-                pred_label,
-                pred_code,
-                prob_pct,
-                entropy,
-                unc_level,
-                unc_reason
+                j.execution_device
             );
 
             let xai_sec = format!(
-                "[XAI-{}] Explainability Method: `{}` computed on layer `{}` (coarse 7x7 feature grid upsampled to native resolution).\n\
-                 - Explained Class Score: {}\n\
-                 - Highest Attribution Anatomical Quadrant: {}\n\
-                 - High-Activation Coverage (>= 0.50 normalized attribution): {:.1}% of field\n\
-                 - Attribution Notice: Highlighted regions represent model gradient sensitivity, NOT direct histological or radiological proof of disease.",
-                &j.id[..12],
-                j.xai_method,
-                target_layer,
-                pred_label,
-                top_region_summary,
-                active_ratio
+                "[XAI-{}] Peta fokus AI menjelaskan pola: {}.\n\
+                 - Area yang paling diperhatikan: {}\n\
+                 - Luas area yang banyak diperhatikan: {:.1}% dari gambar\n\
+                 - Cara hitung: {} pada lapisan {} (kisi kasar 7x7)\n\
+                 - Catatan: area berwarna adalah bagian yang diperhatikan AI, BUKAN bukti adanya penyakit.",
+                &j.id[..12], pred_label, top_region_summary, active_ratio, j.xai_method, target_layer
             );
 
             let lim_sec = format!(
-                "1. Calibration & Provenance Status: {} / `{}` (ECE: {}, Checkpoint SHA-256: `{}`, Provenance: `{}`). This model is not FDA/CE cleared for autonomous diagnosis.\n\
-                 2. Spatial Attribution Limitation: Grad-CAM provides coarse 7x7 feature attribution and must not be used for pixel-level lesion boundary measurement.\n\
-                 3. Clinical Correlation Required: All findings must be correlated with physical examination, prior imaging studies, and laboratory trends by an authorized physician.",
-                j.calibration_status,
-                j.calibration_method,
-                ece_display,
-                ckpt_sha_display,
-                j.checkpoint_data_provenance
+                "1. Model {}. Model ini tidak disetujui untuk diagnosis.\n\
+                 2. Peta fokus AI hanya perkiraan kasar dan tidak menunjukkan batas pasti suatu kelainan.\n\
+                 3. Dokter harus mencocokkan hasil ini dengan pemeriksaan fisik, gambar sebelumnya, dan hasil laboratorium.",
+                plain_id::provenance(&j.checkpoint_data_provenance)
             );
 
             (mf, xai_sec, lim_sec, Some(j.id.clone()))
         } else {
             (
-                "[NO_AI_ANALYSIS_EXECUTED] No completed medical imaging AI job is attached to this draft. Clinical evaluation relies solely on direct visual inspection and sourced observations.".to_string(),
-                "[NO_XAI_ARTIFACT] Grad-CAM attribution was not generated because no completed AI analysis job was selected.".to_string(),
-                "1. No AI inference was executed for this report draft.\n2. Draft requires full manual radiological interpretation by the attending clinician.".to_string(),
+                "AI belum membaca gambar untuk kasus ini. Penilaian sepenuhnya berdasarkan pemeriksaan dokter.".to_string(),
+                "Tidak ada peta fokus AI, karena AI belum membaca gambarnya.".to_string(),
+                "1. Draf ini dibuat tanpa hasil AI.\n2. Dokter perlu membaca gambarnya secara langsung.".to_string(),
                 None,
             )
         };
 
     let impression_narrative = format!(
-        "DRAFT DECISION-SUPPORT SYNTHESIS (REQUIRES CLINICIAN REVIEW & SIGN-OFF):\n\
-         1. Sourced Clinical Context [FACT-CASE-{}]: Patient evaluated for '{}'.\n\
-         2. Model & XAI Summary: {}\n\
-         3. Next Clinical Action: Attending clinician must inspect the unaltered source {} image alongside the Grad-CAM attribution overlay, edit this draft as clinically indicated, and explicitly Approve or Reject before finalization.",
-        case_row.case_number,
+        "DRAF, BELUM DIPERIKSA DOKTER\n\
+         1. Pasien datang dengan keluhan: {} [FACT-CASE-{}].\n\
+         2. {}\n\
+         3. Langkah berikutnya: dokter melihat {} yang asli, membandingkannya dengan peta fokus AI, memperbaiki draf bila perlu, lalu mengesahkan atau menolaknya.",
         case_row.chief_complaint,
+        case_row.case_number,
         if job.is_some() {
-            "Research-calibrated DenseNet-121 + Grad-CAM pattern analysis attached above for clinician correlation; not a confirmed diagnosis."
+            "Hasil AI ada di Bagian 2 dan 3. Hasil itu bukan diagnosis."
         } else {
-            "Pending manual radiological interpretation."
+            "Gambar belum dibaca AI dan menunggu penilaian dokter."
         },
-        case_row.modality
+        plain_id::modality(&case_row.modality)
     );
 
     let prev_version: (i64,) = sqlx::query_as(

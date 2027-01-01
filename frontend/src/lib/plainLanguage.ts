@@ -176,7 +176,7 @@ const REGIONS: Record<string, string> = {
 export const regionLabel = (code: string, fallback: string): string =>
   REGIONS[code] ?? fallback;
 
-export const UNCERTAINTY: Record<string, PlainLabel & { meaning: string }> = {
+const UNCERTAINTY: Record<string, PlainLabel & { meaning: string }> = {
   LOW: {
     label: "AI cukup yakin dengan pilihannya",
     tone: "neutral",
@@ -194,6 +194,21 @@ export const UNCERTAINTY: Record<string, PlainLabel & { meaning: string }> = {
     meaning: "AI tidak bisa membedakan polanya. Jangan mengandalkan hasil ini.",
   },
 };
+
+const UNFAMILIAR_IMAGE: PlainLabel & { meaning: string } = {
+  label: "Gambar ini asing bagi AI",
+  tone: "alert",
+  meaning:
+    "Gambar tidak mirip dengan yang pernah dipelajari AI. Jangan mengandalkan hasil ini, walaupun skornya tinggi.",
+};
+
+export function uncertaintyText(
+  level: string | null,
+  reason: string | null
+): (PlainLabel & { meaning: string }) | undefined {
+  if (reason?.startsWith("OUT_OF_DISTRIBUTION")) return UNFAMILIAR_IMAGE;
+  return UNCERTAINTY[level ?? ""];
+}
 
 /** Seberapa layak hasil model gambar dipercaya, berdasarkan asal pelatihannya. */
 export function modelTrust(
@@ -269,7 +284,7 @@ export const labName = (loinc: string, fallback: string): string =>
 /** "HIGH (Febrile - Synthetic)" -> "Di atas normal" */
 export function interpretationLabel(raw: string): PlainLabel {
   const code = raw.trim().toUpperCase();
-  if (code.startsWith("NORMAL")) return { label: "Normal", tone: "good" };
+  if (code.startsWith("NORMAL") || code.startsWith("WITHIN")) return { label: "Normal", tone: "good" };
   if (code.startsWith("BORDERLINE_LOW") || code.startsWith("BORDERLINE LOW"))
     return { label: "Sedikit di bawah normal", tone: "watch" };
   if (code.startsWith("BORDERLINE_HIGH") || code.startsWith("BORDERLINE HIGH"))

@@ -273,9 +273,9 @@ async fn provision_initial_accounts_and_synthetic_data(
             "[SYNTHETIC] Arthur Pendelton",
             "1958-04-14",
             "male",
-            "68yo male synthetic test record presenting with 5-day productive cough, low-grade fever (38.3 C), and decreased right basilar breath sounds.",
-            r#"["Penicillin G (Mild rash - Synthetic)"]"#,
-            r#"["Community-acquired lower respiratory tract symptoms (Synthetic)", "Essential hypertension (Synthetic)"]"#,
+            "Laki-laki 68 tahun (data buatan). Batuk berdahak 5 hari, demam 38,3 °C, dan suara napas melemah di paru kanan.",
+            r#"["Penisilin (ruam ringan)"]"#,
+            r#"["Gejala infeksi saluran napas bawah", "Tekanan darah tinggi"]"#,
         ),
         (
             "pat-synth-002",
@@ -284,20 +284,20 @@ async fn provision_initial_accounts_and_synthetic_data(
             "[SYNTHETIC] Clara Lindqvist",
             "1974-11-02",
             "female",
-            "51yo female synthetic test record evaluated for intermittent visual aura and subacute left parieto-occipital headache.",
-            r#"["No Known Drug Allergies (Synthetic)"]"#,
-            r#"["Migraine with aura evaluation (Synthetic)", "White matter hyperintensity workup (Synthetic)"]"#,
+            "Perempuan 51 tahun (data buatan). Sakit kepala bagian belakang kiri dan penglihatan berkilau yang hilang timbul.",
+            r#"["Tidak ada alergi obat yang diketahui"]"#,
+            r#"["Dugaan migrain dengan aura", "Pemeriksaan bintik terang pada MRI otak"]"#,
         ),
         (
             "pat-synth-003",
             "SYNTH-MRN-999003",
             "FHIR-PAT-SYNTH-003",
-            "[SYNTHETIC] Restricted Dept Patient (IDOR Boundary Test)",
+            "[SYNTHETIC] Pasien Terbatas (Uji Hak Akses)",
             "1965-07-22",
             "male",
-            "Synthetic patient assigned exclusively to Dr. Hannah Sterling (`usr-clinician-002`) to verify cross-patient RBAC/IDOR blocking.",
+            "Pasien buatan khusus Dr. Hannah Sterling (`usr-clinician-002`), untuk menguji bahwa dokter lain tidak bisa membukanya.",
             r#"[]"#,
-            r#"["Restricted Unit Study (Synthetic)"]"#,
+            r#"["Data uji hak akses"]"#,
         ),
     ];
 
@@ -363,11 +363,11 @@ async fn provision_initial_accounts_and_synthetic_data(
             "CASE-SYNTH-2026-001",
             "pat-synth-001",
             "usr-clinician-001",
-            "Outpatient Acute Respiratory Evaluation",
+            "Rawat jalan, keluhan pernapasan",
             "CXR",
             "CHEST",
-            "Productive cough, fever 38.3 C, evaluate for right lower lobe infiltrate",
-            "Synthetic 68yo male with 5-day history of cough and dyspnea on exertion. Auscultation reveals focal crackles at the right lung base. Ordering PA chest radiograph for decision-support evaluation.",
+            "Batuk berdahak dan demam 38,3 °C",
+            "Laki-laki 68 tahun, batuk 5 hari dan sesak saat beraktivitas. Terdengar suara napas tambahan di paru kanan. Dokter meminta rontgen dada.",
             "URGENT",
             "OPEN",
             "ENC-SYNTH-2026-001",
@@ -377,11 +377,11 @@ async fn provision_initial_accounts_and_synthetic_data(
             "CASE-SYNTH-2026-002",
             "pat-synth-002",
             "usr-clinician-001",
-            "Outpatient Neurologic Imaging Consult",
+            "Rawat jalan, konsultasi saraf",
             "MRI",
             "BRAIN",
-            "Subacute occipital headache and visual aura, evaluate FLAIR hyperintensities",
-            "Synthetic 51yo female with recurrent visual field shimmering and parieto-occipital headache. Neurological motor exam intact. Ordering axial T2-FLAIR Brain MRI scan.",
+            "Sakit kepala belakang dan penglihatan berkilau",
+            "Perempuan 51 tahun dengan penglihatan berkilau berulang dan sakit kepala belakang. Kekuatan otot normal. Dokter meminta MRI otak.",
             "ROUTINE",
             "OPEN",
             "ENC-SYNTH-2026-002",
@@ -461,7 +461,7 @@ async fn provision_initial_accounts_and_synthetic_data(
             "126",
             "mm[Hg]",
             "90 - 120",
-            "NORMAL (Synthetic)",
+            "BORDERLINE_HIGH (Synthetic)",
         ),
         (
             "obs-synth-005",
@@ -505,8 +505,12 @@ async fn provision_initial_accounts_and_synthetic_data(
     let cxr_file = uploads_dir.join("synth_cxr_case_001.png");
     let mri_file = uploads_dir.join("synth_mri_case_002.png");
 
-    write_synthetic_grayscale_png(&cxr_file, 256, 256, true)?;
-    write_synthetic_grayscale_png(&mri_file, 256, 256, false)?;
+    // Contoh rontgen berasal dari generator yang sama dengan data latih model
+    // (pasien 1106, di luar data latih), supaya gambarnya tidak asing bagi model.
+    fs::create_dir_all(&uploads_dir)
+        .and_then(|_| fs::write(&cxr_file, SAMPLE_CXR_PNG))
+        .map_err(|e| format!("Failed to write sample CXR: {}", e))?;
+    write_synthetic_mri_png(&mri_file, 256, 256)?;
 
     let cxr_bytes = fs::read(&cxr_file).map_err(|e| e.to_string())?;
     let mri_bytes = fs::read(&mri_file).map_err(|e| e.to_string())?;
@@ -570,14 +574,15 @@ async fn provision_initial_accounts_and_synthetic_data(
     Ok(())
 }
 
+const SAMPLE_CXR_PNG: &[u8] = include_bytes!("../assets/sample_cxr.png");
+
 /// Generates a valid, standards-compliant 8-bit grayscale PNG image with an
-/// anatomical thoracic/cranial phantom silhouette so synthetic test cases have
+/// anatomical cranial phantom silhouette so synthetic test cases have
 /// genuine raster pixel streams immediately upon database initialization.
-pub fn write_synthetic_grayscale_png(
+fn write_synthetic_mri_png(
     path: &Path,
     width: u32,
     height: u32,
-    is_cxr: bool,
 ) -> Result<(), String> {
     let mut raw_scanlines = Vec::with_capacity(((width + 1) * height) as usize);
     for y in 0..height {
@@ -585,29 +590,14 @@ pub fn write_synthetic_grayscale_png(
         let ny = (y as f32 - height as f32 / 2.0) / (height as f32 / 2.0);
         for x in 0..width {
             let nx = (x as f32 - width as f32 / 2.0) / (width as f32 / 2.0);
-            let val = if is_cxr {
-                let mut v = 180.0 - 90.0 * (nx * nx * 0.8 + ny * ny * 0.5);
-                let r_lung = ((nx + 0.35) / 0.28).powi(2) + ((ny + 0.04) / 0.56).powi(2);
-                let l_lung = ((nx - 0.35) / 0.27).powi(2) + ((ny + 0.04) / 0.55).powi(2);
-                let lungs = (-1.8 * r_lung).exp() + (-1.8 * l_lung).exp();
-                v -= 110.0 * lungs.clamp(0.0, 1.0);
-                // Focal synthetic right lower zone opacity
-                let opacity = ((nx + 0.33) / 0.16).powi(2) + ((ny - 0.20) / 0.16).powi(2);
-                v += 82.0 * (-2.8 * opacity).exp();
-                // Rib modulation
-                v += 12.0 * (ny * 26.0).sin() * lungs.clamp(0.0, 1.0);
-                v.clamp(12.0, 245.0) as u8
-            } else {
-                let ell = (nx / 0.72).powi(2) + (ny / 0.84).powi(2);
-                let mut v = if ell <= 1.0 { 115.0 - 25.0 * ell } else { 12.0 };
-                if ell <= 0.95 {
-                    v += 14.0 * (nx * 20.0).sin() * (ny * 20.0).cos();
-                }
-                let lesion = ((nx - 0.28) / 0.14).powi(2) + ((ny - 0.24) / 0.14).powi(2);
-                v += 95.0 * (-3.0 * lesion).exp();
-                v.clamp(8.0, 248.0) as u8
-            };
-            raw_scanlines.push(val);
+            let ell = (nx / 0.72).powi(2) + (ny / 0.84).powi(2);
+            let mut v = if ell <= 1.0 { 115.0 - 25.0 * ell } else { 12.0 };
+            if ell <= 0.95 {
+                v += 14.0 * (nx * 20.0).sin() * (ny * 20.0).cos();
+            }
+            let lesion = ((nx - 0.28) / 0.14).powi(2) + ((ny - 0.24) / 0.14).powi(2);
+            v += 95.0 * (-3.0 * lesion).exp();
+            raw_scanlines.push(v.clamp(8.0, 248.0) as u8);
         }
     }
 
@@ -713,7 +703,7 @@ async fn provision_icu_synthetic_demonstration_data(pool: &SqlitePool) -> Result
             "Bed-04",
             "2026-11-10T02:00:00Z",
             14i64,
-            "Acute respiratory distress & suspected sepsis secondary to urinary tract infection",
+            "Sesak napas berat dan dugaan sepsis akibat infeksi saluran kemih",
             "DETERIORATING",
         ),
         (
@@ -723,7 +713,7 @@ async fn provision_icu_synthetic_demonstration_data(pool: &SqlitePool) -> Result
             "Bed-07",
             "2026-11-10T08:00:00Z",
             8i64,
-            "Post-operative observation following elective endovascular aneurysm repair",
+            "Pemantauan setelah operasi pembuluh darah terencana",
             "STABLE",
         ),
         (
@@ -733,7 +723,7 @@ async fn provision_icu_synthetic_demonstration_data(pool: &SqlitePool) -> Result
             "Bed-02",
             "2026-11-10T06:00:00Z",
             12i64,
-            "Non-ST elevation myocardial infarction requiring hemodynamic monitoring",
+            "Serangan jantung (NSTEMI), perlu pemantauan tekanan darah",
             "MONITORING",
         ),
         (
@@ -743,7 +733,7 @@ async fn provision_icu_synthetic_demonstration_data(pool: &SqlitePool) -> Result
             "Bed-04",
             "2026-11-09T18:00:00Z",
             27i64,
-            "Archive2 Cohort Case #37464: Septic shock with acute renal failure & respiratory distress",
+            "Syok sepsis dengan gagal ginjal akut dan sesak napas (Archive2 #37464)",
             "CRITICAL",
         ),
     ];

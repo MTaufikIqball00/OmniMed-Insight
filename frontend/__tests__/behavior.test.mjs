@@ -138,3 +138,49 @@ test("Setiap pola dari layanan AI punya penjelasan bahasa awam", () => {
   }
   assert.equal(plain.featureLabel("HR_roll_mean_6h"), "Denyut jantung (rata-rata 6 jam)");
 });
+
+test("Mode demo: draf dan berkas ekspor hanya berisi data kasusnya sendiri", async () => {
+  serverOff();
+  const api = loadApi();
+  await api.apiFetch("/api/auth/login", post({ email: "admin@omnimed-insight.local", password: "OmniMed!Admin#2026" }));
+  const before = await api.apiFetch("/api/cases/case-synth-002/fhir-bundle");
+  assert.equal(before.validation.resource_counts.DiagnosticReport, 0);
+
+  const { report } = await api.apiFetch(
+    "/api/cases/case-synth-002/reports/draft",
+    post({ clinician_context_note: "Tolong cek ulang" })
+  );
+  const text = JSON.stringify(report);
+  assert.equal(report.analysis_job_id, null);
+  assert.match(report.model_findings_section, /AI belum membaca gambar/);
+  assert.match(report.clinical_facts_section, /Catatan tambahan dokter: Tolong cek ulang/);
+  assert.doesNotMatch(text, /paru|CASE-2026-0101/);
+});
+
+test("Istilah di draf laporan backend sama dengan istilah di layar", () => {
+  const plain = require("./plainLanguage.js");
+  const rust = fs.readFileSync(path.join(rootDir, "..", "backend-rust", "src", "plain_id.rs"), "utf8");
+  const entries = (fn) => {
+    const body = rust.slice(rust.indexOf(`pub fn ${fn}`)).split("\n}\n")[0];
+    return [...body.matchAll(/^\s+("[^=]+") => "([^"]+)"/gm)].flatMap(([, keys, label]) =>
+      [...keys.matchAll(/"([^"]+)"/g)].map(([, key]) => [key, label])
+    );
+  };
+  const check = (fn, count, translate) => {
+    const found = entries(fn);
+    assert.equal(found.length, count, fn);
+    for (const [key, label] of found) assert.equal(translate(key).toLowerCase(), label.toLowerCase(), key);
+  };
+  check("finding", 8, (k) => plain.findingText(k, "").label);
+  check("region", 8, (k) => plain.regionLabel(k, ""));
+  check("lab_name", 9, (k) => plain.labName(k, ""));
+  check("uncertainty", 3, (k) => plain.uncertaintyText(k, null).label);
+  assert.equal(plain.interpretationLabel("WITHIN_REFERENCE (Synthetic)").tone, "good");
+});
+
+test("Gambar yang asing bagi AI diberi peringatan walaupun skornya tinggi", () => {
+  const plain = require("./plainLanguage.js");
+  const text = plain.uncertaintyText("HIGH_UNCERTAINTY", "OUT_OF_DISTRIBUTION: distance 0.17");
+  assert.equal(text.label, "Gambar ini asing bagi AI");
+  assert.equal(text.tone, "alert");
+});

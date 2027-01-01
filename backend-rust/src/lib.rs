@@ -4,6 +4,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod models;
+pub mod plain_id;
 pub mod routes;
 
 use axum::{

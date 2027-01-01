@@ -49,7 +49,7 @@ import {
   reportStatus,
   ROLE_LABEL,
   TONE_BADGE,
-  UNCERTAINTY,
+  uncertaintyText,
 } from "@/lib/plainLanguage";
 import {
   AnalysisJobRecord,
@@ -338,7 +338,7 @@ export default function OmniMedApp() {
   const [newCaseModality, setNewCaseModality] = useState<string>("CXR");
   const [newCaseBodyPart, setNewCaseBodyPart] = useState<string>("CHEST");
   const [newCasePriority, setNewCasePriority] = useState<string>("URGENT");
-  const [newCaseEncounterType, setNewCaseEncounterType] = useState<string>("Outpatient Clinical Evaluation");
+  const [newCaseEncounterType, setNewCaseEncounterType] = useState<string>("Pemeriksaan rawat jalan");
   const [newCaseChiefComplaint, setNewCaseChiefComplaint] = useState<string>("");
   const [newCaseClinicalHistory, setNewCaseClinicalHistory] = useState<string>("");
   const [submittingCase, setSubmittingCase] = useState<boolean>(false);
@@ -747,7 +747,7 @@ export default function OmniMedApp() {
         method: "POST",
         body: JSON.stringify({
           patient_id: targetPatientForCase.id,
-          encounter_type: newCaseEncounterType.trim() || "Outpatient Clinical Evaluation",
+          encounter_type: newCaseEncounterType.trim() || "Pemeriksaan rawat jalan",
           modality: newCaseModality,
           body_part: newCaseBodyPart,
           chief_complaint: newCaseChiefComplaint.trim(),
@@ -1932,7 +1932,7 @@ export default function OmniMedApp() {
                           type="text"
                           value={newCaseEncounterType}
                           onChange={(e) => setNewCaseEncounterType(e.target.value)}
-                          placeholder="Outpatient Clinical Evaluation"
+                          placeholder="Pemeriksaan rawat jalan"
                           className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:ring-2 focus:ring-sky-500"
                         />
                       </div>
@@ -2298,7 +2298,10 @@ export default function OmniMedApp() {
                           selectedJob.predicted_class_code,
                           selectedJob.predicted_class_label
                         );
-                        const unc = UNCERTAINTY[selectedJob.uncertainty_level ?? ""];
+                        const unc = uncertaintyText(
+                          selectedJob.uncertainty_level,
+                          selectedJob.uncertainty_reason
+                        );
                         const top = parsedXaiMeta?.top_regions?.[0];
                         return (
                           <div className="space-y-4">
@@ -2749,7 +2752,7 @@ export default function OmniMedApp() {
                         onChange={(e) => sec.setter(e.target.value)}
                         className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-sm text-slate-800 disabled:opacity-75 focus:bg-white focus:ring-2 focus:ring-sky-500"
                       />
-                      {sec.label.startsWith("1.") && sec.val.includes("Clinician Context Note:") && (
+                      {sec.label.startsWith("1.") && sec.val.includes("Catatan tambahan dokter:") && (
                         <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-800">
                           Catatan tambahan Anda ada di baris paling bawah bagian ini.
                         </div>
